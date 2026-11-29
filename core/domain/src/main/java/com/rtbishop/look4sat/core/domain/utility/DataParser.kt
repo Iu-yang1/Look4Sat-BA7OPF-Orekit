@@ -93,6 +93,10 @@ class DataParser(private val dispatcher: CoroutineDispatcher) {
     private fun parseTLE(tle: List<String>): OrbitalData? = runCatching {
         val line1 = tle[1]
         val line2 = tle[2]
+        val catnum = parseTleCatalogNumber(line1.substring(2, 7))
+        require(catnum == parseTleCatalogNumber(line2.substring(2, 7))) {
+            "TLE catalog numbers do not match"
+        }
         OrbitalData(
             name = tle[0].trim().removePrefix("0 "),
             epoch = line1.substring(18, 32).toDouble(),
@@ -102,7 +106,7 @@ class DataParser(private val dispatcher: CoroutineDispatcher) {
             raan = line2.substring(17, 25).toDouble(),
             argper = line2.substring(34, 42).toDouble(),
             meanan = line2.substring(43, 51).toDouble(),
-            catnum = line1.substring(2, 7).trim().toInt(),
+            catnum = catnum,
             bstar = parseTleExponent(line1.substring(53, 61)),
             ndot = line1.substring(33, 43).trim().toDouble()
         )
@@ -116,6 +120,24 @@ class DataParser(private val dispatcher: CoroutineDispatcher) {
         require(field[7].isDigit())
         val mantissaSign = if (field[0] == '-') "-" else ""
         return "${mantissaSign}0.${field.substring(1, 6)}E${field.substring(6)}".toDouble()
+    }
+
+    /** Decode the five-column TLE catalog field, including Space-Track Alpha-5.
+     * A=10, B=11, ..., Z=33; I and O are excluded. The suffix is four decimal digits.
+     * Internally all catalogs (including numeric OMM/CSV) use the same Int identifier.
+     */
+    private fun parseTleCatalogNumber(field: String): Int {
+        val value = field.trim()
+        require(value.isNotEmpty()) { "Empty TLE catalog number" }
+        if (value.all { it in '0'..'9' }) return value.toInt()
+
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+        require(value.length == 5 && value.substring(1).all { it in '0'..'9' }) {
+            "Invalid Alpha-5 catalog number: $value"
+        }
+        val prefix = alphabet.indexOf(value[0])
+        require(prefix >= 0) { "Invalid Alpha-5 prefix: $value" }
+        return (prefix + 10) * 10_000 + value.substring(1).toInt()
     }
 
     fun isLeapYear(year: Int): Boolean = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
