@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat
-          ref: b24a5a99cd5055e11f04d69150726b4aca5f2452
+          ref: 4f32a8bf1f710eb6961c78185e226ebb6085e6b6
           path: l4s-firmware
       - name: Build production C simulator
         working-directory: l4s-firmware
@@ -63,7 +63,7 @@ jobs:
           else:
               raise SystemExit("L4S simulator failed to start")
           PY
-          L4S_SIMULATOR_PORT=4534 ./gradlew --no-daemon :core:domain:test :core:data:testDebugUnitTest :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+          L4S_SIMULATOR_PORT=4534 ./gradlew --no-daemon :core:domain:test :core:data:testDebugUnitTest
           python3 - <<'PY'
           import pathlib,xml.etree.ElementTree as ET
           reports=list(pathlib.Path('core/data/build/test-results').rglob('TEST-*L4sSimulatorTest.xml'))
@@ -72,6 +72,9 @@ jobs:
           assert any(int(s.attrib['tests'])>=2 and all(int(s.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped')) for s in suites)
           print('Production C/Kotlin integration executed without skips')
           PY
+      - name: Radar, map and Android application regression
+        if: success()
+        run: ./gradlew --no-daemon :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
