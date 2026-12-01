@@ -78,8 +78,28 @@ jobs:
       - name: Radar, map and Android application regression
         if: success()
         run: ./gradlew --no-daemon :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+      - name: Install pinned Rust FT4 toolchain
+        uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: Assemble side-by-side L4S development APK
         run: ./gradlew --no-daemon -Pl4sDevelopment=true :app:assembleDebug
+      - name: Verify development APK identity and native libraries
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile
+          apks=list(pathlib.Path('app/build/outputs/apk/debug').glob('*.apk'))
+          assert len(apks)==1, apks
+          with zipfile.ZipFile(apks[0]) as apk:
+              entries=set(apk.namelist())
+              for abi in ('arm64-v8a','armeabi-v7a'):
+                  assert f'lib/{abi}/liblook4sat_ft4.so' in entries, abi
+              assert apk.testzip() is None
+          print(apks[0])
+          PY
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -n "$aapt"
+          "$aapt" dump badging app/build/outputs/apk/debug/*.apk | grep "^package: name='cn.ba7opf.look4sat.orekit.l4s'"
       - uses: actions/upload-artifact@v4
         with:
           name: look4sat-l4s-debug-apk
