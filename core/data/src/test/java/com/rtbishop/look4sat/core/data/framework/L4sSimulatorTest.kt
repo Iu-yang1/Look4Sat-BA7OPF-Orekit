@@ -81,6 +81,48 @@ class L4sSimulatorTest {
         }
     }
 
+    @Test fun realKotlinImageCommitsInProductionCFirmwareAndSurvivesReconnect() = runBlocking {
+        val port=System.getenv("L4S_SIMULATOR_PORT")?.toIntOrNull()
+        assumeTrue("Set L4S_SIMULATOR_PORT to the production C simulator",port!=null)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        var utc=1796000000000L
+        val radio=L4sController(SocketTransport(checkNotNull(port)),scope,utcNow={utc})
+        try {
+            assertTrue(radio.connect())
+            assertTrue(radio.remoteState.value.capabilities!!.offlineEphemeris)
+            assertTrue(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
+            val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
+            val before=checkNotNull(radio.offlineEphemerisCommand(byteArrayOf(0))?.let(L4sProtocol::offlineStatus))
+            val passes=(1..2).map { index ->
+                val start=utc+120000L*index
+                com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
+                    27607,start,start+10000,436795000,145850000,ByteArray(16){it.toByte()},"SO-50",
+                    com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
+                        stepHz=10,txToneTenths=670,rxCorrectionHz=10,txCorrectionHz=-20)
+                ) { t -> com.rtbishop.look4sat.core.domain.predict.OrbitalPos(
+                    azimuth=Math.toRadians(359.0+(t-start)/1000.0),
+                    elevation=Math.toRadians(20.0),distanceRate=-2.5+(t-start)/2000.0) }
+            }
+            val progress=mutableListOf<Int>()
+            L4sOfflineSync.upload({ gen -> eph.encode(gen,utc,utc+400000,
+                com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Station(280000000,1150000000,50),
+                passes,intervalMs=1000) },{utc},command={radio.offlineEphemerisCommand(it)},progress={progress+=it})
+            val committed=checkNotNull(radio.offlineEphemerisCommand(byteArrayOf(0))?.let(L4sProtocol::offlineStatus))
+            assertEquals((before.generation+1) and 0xffffffffL,committed.generation)
+            assertEquals(2,committed.count)
+            assertEquals(100,progress.last())
+            radio.disconnect()
+            utc+=30000
+            assertTrue(radio.connect())
+            assertTrue(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
+            val recovered=checkNotNull(radio.offlineEphemerisCommand(byteArrayOf(0))?.let(L4sProtocol::offlineStatus))
+            assertEquals(committed.generation,recovered.generation)
+            assertEquals(2,recovered.count)
+        } finally {
+            radio.disconnect();scope.cancel()
+        }
+    }
+
     private class SocketTransport(private val port:Int):RadioTransport {
         private var socket:Socket?=null
         override val isConnected get()=socket?.let { it.isConnected && !it.isClosed }==true

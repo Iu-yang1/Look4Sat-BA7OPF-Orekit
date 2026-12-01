@@ -30,8 +30,53 @@ jobs:
       - name: Install Android native components
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'ndk;26.1.10909125' 'cmake;3.22.1'
-      - name: Compile Android and run radio reconnect tests
-        run: ./gradlew --no-daemon :core:domain:test :core:data:testDebugUnitTest :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+      - name: Check out exact L4E2 firmware candidate
+        uses: actions/checkout@v4
+        with:
+          repository: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat
+          ref: b24a5a99cd5055e11f04d69150726b4aca5f2452
+          path: l4s-firmware
+      - name: Build production C simulator
+        working-directory: l4s-firmware
+        run: |
+          mkdir -p build/host
+          gcc -std=c11 -Wall -Wextra -Werror -DENABLE_FEAT_F4HWN -DENABLE_FEAT_F4HWN_SET_FNT -DENABLE_FEAT_F4HWN_FW_ASSETS -fPIC -shared -O2 \
+            -I App/app -I App \
+            App/app/l4s_protocol.c App/app/l4s_rssi.c App/app/l4s_io.c \
+            App/app/l4s_settings.c App/app/l4s_store.c App/app/l4s_macros.c \
+            tools/l4s/macros_host.c tools/l4s/store_host.c tools/l4s/io_host.c \
+            App/ui/l4s.c App/font.c App/font_alt.c App/external/printf/printf.c \
+            tools/l4s/display_host.c tools/l4s/host.c -o build/host/l4s_host.dll
+      - name: Compile Android and run radio reconnect and C/Kotlin integration tests
+        run: |
+          python3 l4s-firmware/tools/l4s/simulator.py --port 4534 > "$RUNNER_TEMP/l4s-simulator.log" 2>&1 &
+          sim=$!
+          trap 'kill "$sim" 2>/dev/null || true' EXIT
+          python3 - <<'PY'
+          import socket,time
+          for _ in range(100):
+              try:
+                  with socket.create_connection(('127.0.0.1',4534),timeout=.2):
+                      break
+              except OSError:
+                  time.sleep(.05)
+          else:
+              raise SystemExit("L4S simulator failed to start")
+          PY
+          L4S_SIMULATOR_PORT=4534 ./gradlew --no-daemon :core:domain:test :core:data:testDebugUnitTest :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          reports=list(pathlib.Path('core/data/build/test-results').rglob('TEST-*L4sSimulatorTest.xml'))
+          assert reports, 'C/Kotlin integration report missing'
+          suites=[ET.parse(p).getroot() for p in reports]
+          assert any(int(s.attrib['tests'])>=2 and all(int(s.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped')) for s in suites)
+          print('Production C/Kotlin integration executed without skips')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l4s-simulator-log
+          path: ${{ runner.temp }}/l4s-simulator.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
