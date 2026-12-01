@@ -5,6 +5,9 @@ plugins {
 android {
     namespace = "com.rtbishop.look4sat.feature.radar"
     testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all {
+        it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    }
 }
 
 dependencies {
