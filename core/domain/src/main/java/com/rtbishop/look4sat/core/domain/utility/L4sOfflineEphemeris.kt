@@ -13,6 +13,8 @@ import kotlin.math.roundToInt
 /** L4E1 portable image; the radio writes the commit word only after verification. */
 object L4sOfflineEphemeris {
     const val BANK_SIZE = 65536
+    // Chosen from the real ISS trajectory error budget; the wire format still supports other steps.
+    const val TRACKING_INTERVAL_MS = 1000
     const val BANK_HEADER = 256
     const val PASS_HEADER = 64
     const val VELOCITY = 1

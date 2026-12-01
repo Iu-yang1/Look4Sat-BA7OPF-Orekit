@@ -141,34 +141,36 @@ class IssOemEndToEndTest {
             val correction = repo.getRadios(target, site, listOf(radio), epoch(point.date)).single()
             assertEquals((437800000 * (1-expected[3]/299792458.0)).toLong(), correction.downlinkLow)
             assertEquals((145990000 * (1+expected[3]/299792458.0)).toLong(), correction.uplinkLow)
-            // Compare actual L4E1 bytes (5 s samples) with the pinned orbit
+            // Compare actual L4E1 bytes (production sampling interval) with the pinned orbit
             // at points between samples, before the user's tuning-step rounding.
             val eph = com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
             val record = com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
                 25544, pass.aosTime, pass.losTime, 437800000, 145990000,
                 ByteArray(16), "ISS") { t -> session.position(site,t) }
-            val bank = eph.encode(1, start, pass.losTime + 5000,
+            val interval = eph.TRACKING_INTERVAL_MS
+            val bank = eph.encode(1, start, pass.losTime + interval,
                 com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Station(
                     (site.latitude*1e7).roundToInt(),(site.longitude*1e7).roundToInt(),site.altitude.roundToInt()),
-                listOf(record))
+                listOf(record),intervalMs=interval)
             val buf = java.nio.ByteBuffer.wrap(bank).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             var maxRx = 0.0
             var maxTx = 0.0
             var maxAz = 0.0
             var maxEl = 0.0
             var sampleCount = 0
-            for (time in pass.aosTime until pass.losTime step 2500L) {
+            for (time in pass.aosTime until pass.losTime step (interval/2).toLong()) {
                 val elapsed = time-pass.aosTime
-                val i = (elapsed/5000).toInt()
-                val fraction = (elapsed%5000)/5000.0
+                val i = (elapsed/interval).toInt()
+                val fraction = (elapsed%interval)/interval.toDouble()
                 val a = 320+i*6
                 val b = if(fraction == 0.0) a else a+6
                 fun sample(p: Int) = buf.getShort(p).toInt()
-                fun lerp(x: Int, y: Int): Double = x+((y-x)*fraction).roundToInt().toDouble()
+                fun roundedDelta(delta: Int): Int = (abs(delta)*fraction).roundToInt() * if(delta<0) -1 else 1
+                fun lerp(x: Int, y: Int): Double = (x+roundedDelta(y-x)).toDouble()
                 val velocity = lerp(sample(a),sample(b))/2
                 val az0 = sample(a+2)
                 val azDelta = Math.floorMod(sample(b+2)-az0+1800,3600)-1800
-                val az = (az0+(azDelta*fraction).roundToInt())/10.0
+                val az = Math.floorMod(az0+roundedDelta(azDelta),3600)/10.0
                 val el = lerp(sample(a+4),sample(b+4))/10
                 val truth = session.position(site,time)
                 val rate = truth.distanceRate*1000

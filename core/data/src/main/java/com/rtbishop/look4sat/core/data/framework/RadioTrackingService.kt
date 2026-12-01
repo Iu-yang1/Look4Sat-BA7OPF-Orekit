@@ -160,14 +160,16 @@ class RadioTrackingService(
                     withContext(kotlinx.coroutines.Dispatchers.Default) {
                         val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
                         val validity=minOf(now+86400000L,session.position(observer,now).orbitValidUntilMillis ?: Long.MAX_VALUE)
+                        val interval=eph.TRACKING_INTERVAL_MS
+                        check(validity>now) {"Orbit data has expired"}
                         val context=currentCoroutineContext()
                         val windows=(listOf(pass)+session.passes(observer,now,validity){context.ensureActive()})
-                            .distinctBy {it.aosTime/1000}.filter {it.losTime>now && it.losTime+5000<=validity}
+                            .distinctBy {it.aosTime/1000}.filter {it.losTime>now && it.losTime+interval<=validity && !it.hasDecayed}
                             .sortedBy {it.aosTime}
                         var used=eph.BANK_HEADER
                         val records=windows.mapNotNull {window ->
                             val start=maxOf(window.aosTime,now)
-                            val size=64+6*((window.losTime-start+4999)/5000+1)
+                            val size=eph.PASS_HEADER+6*((window.losTime-start+interval-1)/interval+1)
                             if(size>eph.BANK_SIZE-used) null else {
                                 used+=size.toInt()
                                 com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
@@ -178,7 +180,7 @@ class RadioTrackingService(
                         }
                         check(records.isNotEmpty()) {"No valid passes to cache"}
                         eph.encode(generation,now,validity,com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Station(
-                            (observer.latitude*1e7).toInt(),(observer.longitude*1e7).toInt(),observer.altitude.toInt()),records)
+                            (observer.latitude*1e7).toInt(),(observer.longitude*1e7).toInt(),observer.altitude.toInt()),records,intervalMs=interval)
                     }
                 }
                 L4sOfflineSync.upload(imageFactory,{clock.nowMillis()},
