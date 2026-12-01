@@ -172,7 +172,8 @@ class L4sController(
                                 val reply=L4sProtocol.reply(plain)
                                 if(reply!=null && reply.command==command && reply.sequence==seq &&
                                     (reply.session==wireSession || command==L4sProtocol.HELLO ||
-                                        reply.session==0L && (reply.result==3 || command==L4sProtocol.CLOSE))) response=reply
+                                        reply.session==0L && (reply.result==3 || command==L4sProtocol.CLOSE ||
+                                             command==L4sProtocol.OPEN && reply.result==4))) response=reply
                             }
                         }
                         if(response==null) delay(5)
@@ -307,6 +308,45 @@ class L4sController(
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING))) return@withContext null
         request(L4sProtocol.MACROS,data)?.takeIf {it.result<=1}?.data
+    }
+    private suspend fun ephemerisRequest(data: ByteArray, expected: Int): Boolean {
+        val deadline=System.nanoTime()+3_000_000_000L
+        while(isConnected) {
+            val reply=request(L4sProtocol.EPHEMERIS,data) ?: return false
+            if(reply.result==expected)return true
+            if(reply.result!=4 || System.nanoTime()>=deadline)return false
+            delay(25)
+        }
+        return false
+    }
+
+    override suspend fun syncOfflineClock(utcNow: () -> Long): Boolean = withContext(dispatcher) {
+        if(!isConnected || state.value.capabilities?.offlineEphemeris!=true)return@withContext false
+        ephemerisRequest(L4sEphemerisWire.clock(utcNow()),L4sProtocol.APPLIED)
+    }
+
+    override suspend fun cacheOfflineEphemeris(
+        value: com.rtbishop.look4sat.core.domain.repository.OfflineEphemeris,
+        utcNow: () -> Long
+    ): Boolean = withContext(dispatcher) {
+        if(!isConnected || state.value.capabilities?.offlineEphemeris!=true || nativeEditingBlocked())return@withContext false
+        val pack=L4sEphemerisWire.pack(value)
+        var staged=false
+        try {
+            staged=true
+            if(!ephemerisRequest(byteArrayOf(1)+pack.header,L4sProtocol.ACCEPTED))return@withContext false
+            for(chunk in L4sEphemerisWire.dataChunks(pack.payload))
+                if(!ephemerisRequest(chunk,L4sProtocol.ACCEPTED))return@withContext false
+            if(!ephemerisRequest(byteArrayOf(3),L4sProtocol.ACCEPTED) ||
+                !ephemerisRequest(byteArrayOf(4),L4sProtocol.APPLIED))return@withContext false
+            staged=false
+            requestedPair=null;armed=false
+            syncOfflineClock(utcNow)
+        } finally {
+            if(staged)withContext(NonCancellable) {
+                ephemerisRequest(byteArrayOf(5),L4sProtocol.APPLIED)
+            }
+        }
     }
     private fun nativeEditingBlocked() = state.value.let { !it.transmitStateKnown || it.txSource!=0 || it.nativeMenuOpen ||
         it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.cwState in setOf(

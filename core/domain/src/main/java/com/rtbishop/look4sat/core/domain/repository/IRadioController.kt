@@ -48,6 +48,8 @@ interface IRadioController {
     suspend fun profileStoreCommand(data:ByteArray):ByteArray?=null
     suspend fun setNativeCwOptions(options: NativeCwOptions): Boolean = false
     suspend fun handsetMacroCommand(data: ByteArray): ByteArray? = null
+    suspend fun cacheOfflineEphemeris(value: OfflineEphemeris, utcNow: () -> Long): Boolean = false
+    suspend fun syncOfflineClock(utcNow: () -> Long): Boolean = false
 
     val isConnected: Boolean
 
