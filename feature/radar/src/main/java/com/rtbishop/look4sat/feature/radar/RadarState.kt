@@ -59,7 +59,9 @@ data class RadioControlSubState(
     val txDopplerHz:Long?=null,val rxDopplerHz:Long?=null,
     val referenceDirty:Boolean=false,
     val serviceEditingLocked:Boolean=false,
-    val calculatorReference: CalculatorReference? = null
+    val calculatorReference: CalculatorReference? = null,
+    val offlineCacheBusy: Boolean = false,
+    val offlineCacheMessage: String? = null
 ) {
     val catControlsActive get() = catEnabled && catTransport != RadioControlSettings.TRANSPORT_VOX
     val remoteControlsVisible get() = catControlsActive && remoteRadio?.connected == true &&
@@ -185,6 +187,8 @@ sealed interface RadarAction {
     data class SaveCwPreset(val index: Int, val text: String) : RadarAction
     data class SetNativeCwOptions(val options: com.rtbishop.look4sat.core.domain.repository.NativeCwOptions) : RadarAction
     data object SyncHandsetCwPresets : RadarAction
+    data object CacheOfflinePass : RadarAction
+    data object SyncOfflineClock : RadarAction
     data object CancelHandsetCwSync : RadarAction
     data object StopRemoteTx : RadarAction
     data class RadioMonitor(val enabled: Boolean) : RadarAction

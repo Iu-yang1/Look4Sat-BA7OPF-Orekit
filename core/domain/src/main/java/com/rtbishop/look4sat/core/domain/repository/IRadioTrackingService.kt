@@ -78,9 +78,11 @@ data class RadioTrackingState(
     val catTransmitStateKnown: Boolean = true,
     val catTransmitting: Boolean = false,
     val calculatorReference: com.rtbishop.look4sat.core.domain.utility.CalculatorReference? = null,
-    val externalPtt: com.rtbishop.look4sat.core.domain.model.RadioPttMethod? = null
+    val externalPtt: com.rtbishop.look4sat.core.domain.model.RadioPttMethod? = null,
+    val offlineCacheBusy: Boolean = false,
+    val offlineCacheMessage: String? = null
 ) {
-    val frequencyEditingLocked get()=trackingPhase==TrackingPhase.INITIALIZING || transmitPreparing || txLeaseId!=null ||
+    val frequencyEditingLocked get()=offlineCacheBusy || trackingPhase==TrackingPhase.INITIALIZING || transmitPreparing || txLeaseId!=null ||
         !catTransmitStateKnown || catTransmitting || pttState!=PttState.OFF || transmitOwner!=RadioTransmitOwner.NONE ||
         remoteRadio?.txSource?.let {it!=0}==true || remoteRadio?.nativeMenuOpen==true || remoteRadio?.profileStore?.busy==true ||
         remoteRadio?.handsetMacroStatus?.busy==true || remoteRadio?.let {!it.connected || !it.transmitStateKnown}==true
@@ -108,6 +110,8 @@ interface IRadioTrackingService {
     fun setNativeCwOptions(options: NativeCwOptions) = Unit
     fun syncHandsetCwPresets() = Unit
     fun cancelHandsetCwSync() = Unit
+    fun cacheCurrentPassOffline() = Unit
+    fun syncHandsetOfflineClock() = Unit
     fun cancelRemoteTransmit() = Unit
     suspend fun applyRadioControlSettings(settings:com.rtbishop.look4sat.core.domain.model.RadioControlSettings):Boolean=false
     suspend fun setAudioForeground(enabled: Boolean) = Unit

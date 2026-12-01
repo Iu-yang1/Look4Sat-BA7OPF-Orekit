@@ -403,7 +403,8 @@ class RadarViewModel(
                             calculatorReference=state.radioControl.updatedCalculatorReference(svc,
                                 com.rtbishop.look4sat.core.domain.utility.DopplerFrequencyCalculator.parseOffsetHz(
                                     svc.selectedTransponder?.catnum?.let(settingsRepo::getSatelliteOffset).orEmpty())),
-                            serviceEditingLocked=svc.frequencyEditingLocked
+                            serviceEditingLocked=svc.frequencyEditingLocked,
+                             offlineCacheBusy=svc.offlineCacheBusy,offlineCacheMessage=svc.offlineCacheMessage
                         )
                     )
                 }
@@ -549,6 +550,8 @@ class RadarViewModel(
             }
             is RadarAction.SetNativeCwOptions -> trackingService.setNativeCwOptions(action.options)
             RadarAction.SyncHandsetCwPresets -> trackingService.syncHandsetCwPresets()
+            RadarAction.CacheOfflinePass -> trackingService.cacheCurrentPassOffline()
+            RadarAction.SyncOfflineClock -> trackingService.syncHandsetOfflineClock()
             RadarAction.CancelHandsetCwSync -> trackingService.cancelHandsetCwSync()
             is RadarAction.SaveCwPreset -> {
                 settingsRepo.updateRemoteCwPreset(action.index,action.text)

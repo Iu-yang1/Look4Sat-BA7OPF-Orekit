@@ -134,6 +134,7 @@ class RadioTrackingService(
     @Volatile private var ctcssExplicit = false
     private var manualJob: Job? = null
     private var macroSyncJob: Job? = null
+    private var offlineCacheJob: Job? = null
     @Volatile private var manualOwner = RadioTransmitOwner.NONE
     private val manualEpoch = AtomicLong()
     private val tuningWake = Channel<Unit>(Channel.CONFLATED)
@@ -1191,6 +1192,86 @@ class RadioTrackingService(
     override fun setNativeCwOptions(options: com.rtbishop.look4sat.core.domain.repository.NativeCwOptions) = changeRadioSettings {
         if(txController?.setNativeCwOptions(options)!=true) failTrackingCommand("CW settings were not accepted")
         else { tuningRevision.incrementAndGet();tuningWake.trySend(Unit) }
+    }
+
+    override fun cacheCurrentPassOffline() {
+        if(offlineCacheJob?.isActive==true || userFrequencyEditingBlocked())return
+        val current=_state.value
+        val pass=current.currentPass ?: return failTrackingCommand("Select a satellite pass first")
+        val radio=txController ?: return failTrackingCommand("Connect the handset first")
+        val transponder=current.selectedTransponder ?: return failTrackingCommand("Select a transponder first")
+        val station=settingsRepo.stationPosition.value
+        if(radio.remoteState?.value?.capabilities?.offlineEphemeris!=true)return
+        _state.update { it.copy(offlineCacheBusy=true,offlineCacheMessage="Computing pass ephemeris…") }
+        offlineCacheJob=appScope.launch {
+            try {
+                val start=pass.aosTime/1000*1000
+                val duration=pass.losTime-start
+                check(!pass.hasDecayed && !pass.endClipped && !pass.continuousVisibility &&
+                    duration>0 && duration<=14_400_000L && pass.losTime>clock.nowMillis() &&
+                    start-clock.nowMillis()<86_400_000L) { "Selected pass is not a bounded upcoming or active pass" }
+                val maximum=com.rtbishop.look4sat.core.domain.repository.OfflineEphemeris.MAX_POINTS
+                val step=maxOf(2000L,((duration+(maximum-1)*1000L-1)/((maximum-1)*1000L))*1000L).toInt()
+                val count=((duration+step-1)/step).toInt()+1
+                check(count<=maximum && step<=30000 && (count-1L)*step<=14_400_000)
+                val points=withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val samples=ArrayList<com.rtbishop.look4sat.core.domain.repository.OfflineEphemerisPoint>(count)
+                    for(index in 0 until count) {
+                        currentCoroutineContext().ensureActive()
+                        val at=start+index.toLong()*step
+                        val p=satelliteRepo.getPosition(pass.orbitalObject,station,at)
+                        check(p.azimuth.isFinite() && p.elevation.isFinite() && p.distanceRate.isFinite() &&
+                            p.orbitValidUntilMillis?.let { at<=it } != false) { "Orbit data is unavailable for the full pass" }
+                        val az=kotlin.math.round(Math.toDegrees(p.azimuth)*10).toInt().let { ((it%3600)+3600)%3600 }
+                        val el=kotlin.math.round(Math.toDegrees(p.elevation)*10).toInt().coerceIn(-900,900)
+                        val rate=kotlin.math.round(p.distanceRate*1000).toInt()
+                        check(rate in -12000..12000) { "Range rate outside cache format" }
+                        samples.add(com.rtbishop.look4sat.core.domain.repository.OfflineEphemerisPoint(az,el,rate))
+                    }
+                    samples
+                }
+                _state.update { it.copy(offlineCacheMessage="Uploading ephemeris…") }
+                transmitMutex.withLock {
+                    val now=_state.value
+                    check(txController===radio && radio.isConnected &&
+                        now.currentPass?.let { it.catNum==pass.catNum && it.aosTime==pass.aosTime && it.losTime==pass.losTime }==true &&
+                        now.selectedTransponder?.uuid==transponder.uuid && settingsRepo.stationPosition.value==station &&
+                        !hasTransmitClaim && now.pttState==PttState.OFF) { "Tracking selection changed or radio is busy" }
+                    val remote=checkNotNull(radio.remoteState?.value)
+                    check(remote.transmitStateKnown && remote.txSource==0 && !remote.nativeMenuOpen &&
+                        remote.profileStore?.busy!=true && remote.handsetMacroStatus?.busy!=true) {"Handset is busy"}
+                    val bases=remote.nativeBaseFrequencies ?: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
+                        checkNotNull(now.nominalRxFrequencyHz) {"Wait for frequency synchronization"},
+                        now.nominalTxFrequencyHz)
+                    val cache=com.rtbishop.look4sat.core.domain.repository.OfflineEphemeris(
+                        pass.name,profileKey(remote,transponder),start/1000,step,points,bases,
+                        remote.nativeRxCorrectionHz,remote.nativeTxCorrectionHz,remote.nativeStepHz,
+                        remote.rxMode,remote.txMode,now.rxMode=="NFM" || now.txMode=="NFM" || remote.nativeSavedMode==3,
+                        remote.txCtcssHz,remote.rxCtcssHz)
+                    check(radio.cacheOfflineEphemeris(cache,clock::nowMillis)) {"Handset did not verify the cache"}
+                }
+                _state.update { it.copy(offlineCacheMessage="Pass saved. Disconnect USB, open Look4Sat on the handset and press 8.") }
+            } catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){_state.update { it.copy(offlineCacheMessage=error.message ?: "Ephemeris upload failed") }}
+            finally{
+                _state.update { it.copy(offlineCacheBusy=false) }
+                tuningRevision.incrementAndGet();tuningWake.trySend(Unit)
+            }
+        }
+    }
+
+    override fun syncHandsetOfflineClock() {
+        if(offlineCacheJob?.isActive==true)return
+        val radio=txController ?: return
+        _state.update { it.copy(offlineCacheBusy=true,offlineCacheMessage="Synchronizing UTC…") }
+        offlineCacheJob=appScope.launch {
+            try {
+                val ok=radio.syncOfflineClock(clock::nowMillis)
+                _state.update { it.copy(offlineCacheMessage=if(ok) "UTC synchronized for this power cycle." else "UTC synchronization failed.") }
+            } catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){_state.update { it.copy(offlineCacheMessage=error.message ?: "UTC synchronization failed.") }}
+            finally {_state.update { it.copy(offlineCacheBusy=false) }}
+        }
     }
 
     override fun syncHandsetCwPresets() {

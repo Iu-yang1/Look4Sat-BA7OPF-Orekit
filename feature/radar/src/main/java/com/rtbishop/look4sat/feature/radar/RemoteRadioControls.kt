@@ -116,6 +116,17 @@ internal fun RemoteRadioControls(control: RadioControlSubState, onAction: (Radar
         if (control.stopRemoteTxVisible) OutlinedButton(onClick = { action(RadarAction.StopRemoteTx) }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.rc_l4s_stop))
         }
+        if(caps?.offlineEphemeris==true) {
+            OutlinedButton(onClick={action(RadarAction.CacheOfflinePass)},
+                modifier=Modifier.fillMaxWidth(),enabled=control.isReady && !control.frequencyEditingLocked && !control.offlineCacheBusy) {
+                Text(stringResource(R.string.rc_l4s_offline_cache))
+            }
+            OutlinedButton(onClick={action(RadarAction.SyncOfflineClock)},
+                modifier=Modifier.fillMaxWidth(),enabled=!control.offlineCacheBusy && remote.txSource==0) {
+                Text(stringResource(R.string.rc_l4s_offline_clock))
+            }
+            control.offlineCacheMessage?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
+        }
         if (remote.isN76) {
             OutlinedButton(onClick = { action(RadarAction.RadioMonitor(!remote.radioMonitor)) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !control.frequencyEditingLocked) {
