@@ -658,7 +658,7 @@ class RadioTrackingService(
                 audio = if (settings.n76BluetoothAudio) n76AudioFactory?.invoke(address) else null,
                 options = { settingsRepo.radioControlSettings.value.n76Options }, recorder = n76RecordingFactory?.invoke())
         } else if (profile.isL4s) {
-            L4sController(checkNotNull(transport) { "L4S USB transport is unavailable" }, appScope, diagnostics=diagnostics,
+            L4sController(checkNotNull(transport) { "L4S USB transport is unavailable" }, appScope, diagnostics=diagnostics, utcNow=clock::nowMillis,
                 tuningStepHz={settingsRepo.radioControlSettings.value.l4sDopplerStepHz},
                 correctionStepHz={settingsRepo.radioControlSettings.value.l4sCorrectionEditStepHz})
         } else if (!usesHamlib && (profile.isFtx1 || profile.isFt991)) {
