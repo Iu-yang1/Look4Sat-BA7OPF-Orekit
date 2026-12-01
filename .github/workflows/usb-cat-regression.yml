@@ -2,6 +2,7 @@ name: USB CAT regression
 on:
   push:
     branches:
+      - main
       - 'fix/uvk1-usb-reconnect-*'
       - 'fix/ic820-auto-align-main-sub-bands-*'
       - 'contrib/cat-l4s-firmware-cw-*'
@@ -99,7 +100,8 @@ jobs:
           PY
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
           test -n "$aapt"
-          "$aapt" dump badging app/build/outputs/apk/debug/*.apk | grep "^package: name='cn.ba7opf.look4sat.orekit.l4s'"
+          "$aapt" dump badging app/build/outputs/apk/debug/*.apk | tee "$RUNNER_TEMP/l4s-apk-badging.txt"
+          grep "^package: name='cn.ba7opf.look4sat.orekit.l4s.debug'" "$RUNNER_TEMP/l4s-apk-badging.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: look4sat-l4s-debug-apk
@@ -117,12 +119,58 @@ jobs:
           path: |
             **/build/test-results/**/*.xml
       - name: Run aislop code quality review of PR changes
-        if: always() && (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/fix/ic820-auto-align-main-sub-bands-'))
-        continue-on-error: true
+        if: always() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/fix/ic820-auto-align-main-sub-bands-'))
         env:
           BASE_BRANCH: ${{ github.base_ref || 'main' }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          git fetch origin "$BASE_BRANCH" --depth=1
-          npx --yes aislop@latest scan --changes --base "origin/$BASE_BRANCH" --json > "$RUNNER_TEMP/aislop-report.json"
-          test -s "$RUNNER_TEMP/aislop-report.json"
-          python3 -c "import json,os; p=os.environ['RUNNER_TEMP']+'/aislop-report.json'; d=json.load(open(p)); print(json.dumps(d,ensure_ascii=False)[:8000])"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            git fetch origin "$BEFORE" --depth=1
+            base="$BEFORE"
+          else
+            git fetch origin "$BASE_BRANCH" --depth=1
+            base="origin/$BASE_BRANCH"
+          fi
+          npx --yes aislop@latest scan --changes --base "$base" --json > "$RUNNER_TEMP/aislop-report.json" || true
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          d=json.loads((Path(os.environ['RUNNER_TEMP'])/'aislop-report.json').read_text())
+          print(json.dumps(d,ensure_ascii=False)[:8000])
+          assert d['summary']['errors']==0
+          assert d['coverage']['supportedFiles']>0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l4s-aislop-report
+          path: ${{ runner.temp }}/aislop-report.json
+
+  publish-l4s-rc1:
+    if: github.repository == 'Iu-yang1/Look4Sat-BA7OPF-Orekit' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: l4s-v2.0.0-rc1')
+    needs: android-usb-cat
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: l4s-v2.0.0-rc1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: look4sat-l4s-debug-apk
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: l4s-aislop-report
+          path: dist
+      - name: Publish hardware-validation Android prerelease
+        run: |
+          set -euo pipefail
+          mv dist/app-debug.apk dist/Look4Sat-L4S-v2.0.0-rc1-debug.apk
+          printf '%s\n' "$GITHUB_SHA" > dist/SOURCE_COMMIT.txt
+          (cd dist && sha256sum *.apk aislop-report.json SOURCE_COMMIT.txt > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Look4Sat L4S V2.0.0 RC1 — hardware validation" \
+            --notes "L4E2 multi-pass ephemeris and automatic UTC sync. Paired firmware: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat, tag l4s-v2.0.0-rc1. Debug-signed APK, package cn.ba7opf.look4sat.orekit.l4s.debug; installs alongside the production app. Actual radio/USB/SPI/RF validation remains outstanding. Not a production app update."
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets
