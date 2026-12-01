@@ -1247,7 +1247,7 @@ class RadioTrackingService(
                         pass.name,profileKey(remote,transponder),start/1000,step,points,bases,
                         remote.nativeRxCorrectionHz,remote.nativeTxCorrectionHz,remote.nativeStepHz,
                         remote.rxMode,remote.txMode,now.rxMode=="NFM" || now.txMode=="NFM" || remote.nativeSavedMode==3,
-                        remote.txCtcssHz,remote.rxCtcssHz)
+                        remote.txCtcssHz,remote.rxCtcssHz,duration)
                     check(radio.cacheOfflineEphemeris(cache,clock::nowMillis)) {"Handset did not verify the cache"}
                 }
                 _state.update { it.copy(offlineCacheMessage="Pass saved. Disconnect USB, open Look4Sat on the handset and press 8.") }

@@ -17,7 +17,8 @@ data class OfflineEphemeris(
     val txMode: String,
     val narrow: Boolean,
     val txCtcssHz: Double?,
-    val rxCtcssHz: Double?
+    val rxCtcssHz: Double?,
+    val losOffsetMillis: Long = (points.size-1L)*stepMillis
 ) {
     companion object {
         const val HEADER_SIZE = 80

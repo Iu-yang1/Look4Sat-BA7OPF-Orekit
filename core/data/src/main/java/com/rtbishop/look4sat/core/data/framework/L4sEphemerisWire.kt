@@ -12,6 +12,7 @@ internal object L4sEphemerisWire {
         require(value.startUtcSeconds in 1577836800L..(0xffffffffL - 86400L))
         require(value.stepMillis in 1000..30000 && value.points.size in 2..OfflineEphemeris.MAX_POINTS)
         require((value.points.size-1L)*value.stepMillis <= 14_400_000)
+        require(value.losOffsetMillis in 1L..(value.points.size-1L)*value.stepMillis)
         require(value.bases.rxHz in 18_000_000L..1_300_000_000L &&
             value.bases.txHz?.let { it in 18_000_000L..1_300_000_000L } != false)
         require(value.rxCorrectionHz in -100_000L..100_000L && value.txCorrectionHz in -100_000L..100_000L)
@@ -52,6 +53,7 @@ internal object L4sEphemerisWire {
         for(i in 0 until 16) h[44+i]=value.profileKey.substring(i*2,i*2+2).toInt(16).toByte()
         value.name.take(16).map { if(it in ' '..'~')it else '?' }.joinToString("")
             .toByteArray(Charsets.US_ASCII).copyInto(h,60)
+        L4sProtocol.put32(h,76,value.losOffsetMillis)
         return Pack(h,payload)
     }
 
