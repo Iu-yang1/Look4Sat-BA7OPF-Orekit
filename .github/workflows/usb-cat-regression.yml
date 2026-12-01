@@ -2,6 +2,7 @@ name: USB CAT regression
 on:
   push:
     branches:
+      - main
       - 'fix/uvk1-usb-reconnect-*'
       - 'fix/ic820-auto-align-main-sub-bands-*'
       - 'contrib/cat-l4s-firmware-cw-*'
@@ -30,15 +31,146 @@ jobs:
       - name: Install Android native components
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'ndk;26.1.10909125' 'cmake;3.22.1'
-      - name: Compile Android and run radio reconnect tests
-        run: ./gradlew --no-daemon :core:domain:test :core:data:testDebugUnitTest :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+      - name: Check out exact L4E2 firmware candidate
+        uses: actions/checkout@v4
+        with:
+          repository: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat
+          ref: 4f32a8bf1f710eb6961c78185e226ebb6085e6b6
+          path: l4s-firmware
+      - name: Build production C simulator
+        working-directory: l4s-firmware
+        run: |
+          mkdir -p build/host
+          gcc -std=c11 -Wall -Wextra -Werror -DENABLE_FEAT_F4HWN -DENABLE_FEAT_F4HWN_SET_FNT -DENABLE_FEAT_F4HWN_FW_ASSETS -fPIC -shared -O2 \
+            -I App/app -I App \
+            App/app/l4s_protocol.c App/app/l4s_rssi.c App/app/l4s_io.c \
+            App/app/l4s_settings.c App/app/l4s_store.c App/app/l4s_macros.c \
+            tools/l4s/macros_host.c tools/l4s/store_host.c tools/l4s/io_host.c \
+            App/ui/l4s.c App/font.c App/font_alt.c App/external/printf/printf.c \
+            tools/l4s/display_host.c tools/l4s/host.c -o build/host/l4s_host.dll
+      - name: Compile Android and run radio reconnect and C/Kotlin integration tests
+        run: |
+          python3 l4s-firmware/tools/l4s/simulator.py --port 4534 > "$RUNNER_TEMP/l4s-simulator.log" 2>&1 &
+          sim=$!
+          trap 'kill "$sim" 2>/dev/null || true' EXIT
+          python3 - <<'PY'
+          import socket,time
+          for _ in range(100):
+              try:
+                  with socket.create_connection(('127.0.0.1',4534),timeout=.2):
+                      break
+              except OSError:
+                  time.sleep(.05)
+          else:
+              raise SystemExit("L4S simulator failed to start")
+          PY
+          L4S_SIMULATOR_PORT=4534 ./gradlew --no-daemon --no-build-cache :core:domain:test :core:data:testDebugUnitTest --rerun
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          reports=list(pathlib.Path('core/data/build/test-results').rglob('TEST-*L4sSimulatorTest.xml'))
+          assert len(reports) == 1, 'Expected exactly one fresh C/Kotlin integration report'
+          suite=ET.parse(reports[0]).getroot()
+          names={case.attrib['name'] for case in suite.findall('testcase')}
+          expected={'kotlinControllerInteroperatesWithProductionCStateMachine', 'realKotlinImageCommitsInProductionCFirmwareAndSurvivesReconnect'}
+          assert expected <= names, (expected, names)
+          assert int(suite.attrib['tests']) >= len(expected) and all(int(suite.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped'))
+          print('Production C/Kotlin integration executed without skips')
+          PY
+      - name: Radar, map and Android application regression
+        if: success()
+        run: ./gradlew --no-daemon :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+      - name: Install pinned Rust FT4 toolchain
+        uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Assemble side-by-side L4S development APK
+        run: ./gradlew --no-daemon -Pl4sDevelopment=true :app:assembleDebug
+      - name: Verify development APK identity and native libraries
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile
+          apks=list(pathlib.Path('app/build/outputs/apk/debug').glob('*.apk'))
+          assert len(apks)==1, apks
+          with zipfile.ZipFile(apks[0]) as apk:
+              entries=set(apk.namelist())
+              for abi in ('arm64-v8a','armeabi-v7a'):
+                  assert f'lib/{abi}/liblook4sat_ft4.so' in entries, abi
+              assert apk.testzip() is None
+          print(apks[0])
+          PY
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -n "$aapt"
+          "$aapt" dump badging app/build/outputs/apk/debug/*.apk | tee "$RUNNER_TEMP/l4s-apk-badging.txt"
+          grep "^package: name='cn.ba7opf.look4sat.orekit.l4s.debug'" "$RUNNER_TEMP/l4s-apk-badging.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: look4sat-l4s-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l4s-simulator-log
+          path: ${{ runner.temp }}/l4s-simulator.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usb-cat-test-results
+          path: |
+            **/build/test-results/**/*.xml
       - name: Run aislop code quality review of PR changes
-        if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/fix/ic820-auto-align-main-sub-bands-')
-        continue-on-error: true
+        if: always() && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/fix/ic820-auto-align-main-sub-bands-'))
         env:
           BASE_BRANCH: ${{ github.base_ref || 'main' }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          git fetch origin "$BASE_BRANCH" --depth=1
-          npx --yes aislop@latest scan --changes --base "origin/$BASE_BRANCH" --json > "$RUNNER_TEMP/aislop-report.json"
-          test -s "$RUNNER_TEMP/aislop-report.json"
-          python3 -c "import json,os; p=os.environ['RUNNER_TEMP']+'/aislop-report.json'; d=json.load(open(p)); print(json.dumps(d,ensure_ascii=False)[:8000])"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            git fetch origin "$BEFORE" --depth=1
+            base="$BEFORE"
+          else
+            git fetch origin "$BASE_BRANCH" --depth=1
+            base="origin/$BASE_BRANCH"
+          fi
+          npx --yes aislop@latest scan --changes --base "$base" --json > "$RUNNER_TEMP/aislop-report.json" || true
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          d=json.loads((Path(os.environ['RUNNER_TEMP'])/'aislop-report.json').read_text())
+          print(json.dumps(d,ensure_ascii=False)[:8000])
+          assert d['summary']['errors']==0
+          assert d['coverage']['supportedFiles']>0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l4s-aislop-report
+          path: ${{ runner.temp }}/aislop-report.json
+
+  publish-l4s-rc1:
+    if: github.repository == 'Iu-yang1/Look4Sat-BA7OPF-Orekit' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: l4s-v2.0.0-rc1')
+    needs: android-usb-cat
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: l4s-v2.0.0-rc1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: look4sat-l4s-debug-apk
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: l4s-aislop-report
+          path: dist
+      - name: Publish hardware-validation Android prerelease
+        run: |
+          set -euo pipefail
+          mv dist/app-debug.apk dist/Look4Sat-L4S-v2.0.0-rc1-debug.apk
+          printf '%s\n' "$GITHUB_SHA" > dist/SOURCE_COMMIT.txt
+          (cd dist && sha256sum *.apk aislop-report.json SOURCE_COMMIT.txt > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Look4Sat L4S V2.0.0 RC1 — hardware validation" \
+            --notes "L4E2 multi-pass ephemeris and automatic UTC sync. Paired firmware: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat, tag l4s-v2.0.0-rc1. Debug-signed APK, package cn.ba7opf.look4sat.orekit.l4s.debug; installs alongside the production app. Actual radio/USB/SPI/RF validation remains outstanding. Not a production app update."
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets

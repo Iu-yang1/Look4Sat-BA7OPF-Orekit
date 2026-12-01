@@ -33,6 +33,7 @@ class L4sController(
     private val diagnostics: IControlDiagnostics = NoOpControlDiagnostics,
     private val tuningStepHz: () -> Long = {100L},
     private val correctionStepHz:()->Long={10L},
+    private val utcNow: () -> Long = System::currentTimeMillis,
     private val newSession: () -> Long = { (SecureRandom().nextInt().toLong() and 0xffffffffL).coerceAtLeast(1) }
 ) : IRadioController {
     private val state=MutableStateFlow(RemoteRadioState())
@@ -72,11 +73,15 @@ class L4sController(
             state.value=RemoteRadioState(firmware=firmware,capabilities=caps,transmitStateKnown=false)
             diagnose("l4s/hello","firmware=$firmware features=0x${L4sProtocol.u32(hello.data,5).toString(16)} profiles=${caps.transactionalProfileStore} macros=${caps.handsetMacros} macroSlots=${caps.handsetMacroSlots}")
             if(!ok(request(L4sProtocol.OPEN))) return@withContext failedConnect()
+            // Sync UTC on every new session, independently of ephemeris uploads.
+            val clockSynced = !caps.offlineEphemeris || synchronizeClock()
+            if(!transport.isConnected) return@withContext failedConnect()
             if(caps.satelliteProfiles && !ok(request(L4sProtocol.PROFILE,byteArrayOf(2)))) return@withContext failedConnect()
             if(!caps.satelliteProfiles && caps.nativeSettings && !ok(request(L4sProtocol.SETTINGS))) return@withContext failedConnect()
             rawTargets=null; selectedRx=true
             isConnected=true;state.update { it.copy(connected=true,error=null) }
             diagnose("l4s/open","session opened; TX remains off")
+            if(!clockSynced) diagnose("l4s/clock","UTC sync not acknowledged; will retry while connected",ControlDiagnosticSeverity.WARNING)
             heartbeat=scope.launch(dispatcher) {
                 try {
                     var polls=0
@@ -96,6 +101,7 @@ class L4sController(
                             2 -> if(caps.transactionalProfileStore) request(L4sProtocol.PROFILE_STORE,byteArrayOf(0))
                             3 -> if(caps.handsetMacros) request(L4sProtocol.MACROS,byteArrayOf(0,-1))
                             4 -> if(caps.cwOptions) request(L4sProtocol.CW_OPTIONS,byteArrayOf(0))
+                            0 -> if(caps.offlineEphemeris && state.value.offlineEphemerisStatus?.clockValid!=true) synchronizeClock()
                         }
                     }
                 } catch(cancelled: CancellationException) { throw cancelled }
@@ -108,6 +114,15 @@ class L4sController(
             true
         } catch(cancelled: CancellationException) { failedConnect();throw cancelled }
         catch(error: Exception) { state.update { it.copy(error=error.message) };failedConnect() }
+    }
+
+    private suspend fun synchronizeClock(): Boolean {
+        val payload=java.nio.ByteBuffer.allocate(9).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put(1).putLong(utcNow()).array()
+        val reply=request(L4sProtocol.EPHEMERIS,payload)
+        val valid=reply?.result==0 && L4sProtocol.offlineStatus(reply.data)?.clockValid==true
+        if(valid) diagnose("l4s/clock","Handset UTC synchronized")
+        return valid
     }
 
     private suspend fun failedConnect(): Boolean = withContext(NonCancellable) {
@@ -140,7 +155,7 @@ class L4sController(
     private suspend fun request(command: Int, data: ByteArray=byteArrayOf(), wireSession: Long=session): L4sProtocol.Reply? =
         ioMutex.withLock {
             if(!transport.isConnected) return@withLock null
-            if(!isConnected && command !in setOf(L4sProtocol.HELLO,L4sProtocol.OPEN,L4sProtocol.STOP,L4sProtocol.CLOSE,L4sProtocol.SETTINGS,L4sProtocol.PROFILE)) return@withLock null
+            if(!isConnected && command !in setOf(L4sProtocol.HELLO,L4sProtocol.OPEN,L4sProtocol.STOP,L4sProtocol.CLOSE,L4sProtocol.SETTINGS,L4sProtocol.PROFILE,L4sProtocol.EPHEMERIS)) return@withLock null
             val seq=sequence.also { sequence=(sequence+1) and 0xffff }
             val wire=L4sProtocol.frame(L4sProtocol.body(command,seq,wireSession,data))
             var receivedBytes=0
@@ -182,6 +197,18 @@ class L4sController(
                 if(replyResponse!=null) {
                     val response=replyResponse
                     if(command!=L4sProtocol.KEEPALIVE) diagnose("l4s/reply","cmd=$label seq=$seq result=${response.result} rxBytes=$receivedBytes")
+                    if(command==L4sProtocol.EPHEMERIS) {
+                        if(response.result==3) {
+                            isConnected=false;armed=false;requestedPair=null
+                            state.update {it.copy(connected=false,error=L4sProtocol.error(3))}
+                            return@withLock response
+                        }
+                        val status=L4sProtocol.offlineStatus(response.data)
+                        if(status==null) {state.update {it.copy(error="Malformed offline ephemeris reply")};return@withLock null}
+                        if(status.busy) {armed=false;requestedPair=null}
+                        state.update {it.copy(offlineEphemerisStatus=status,error=if(response.result>1)L4sProtocol.error(response.result) else null)}
+                        return@withLock response
+                    }
                     if(command!=L4sProtocol.HELLO) {
                         if(command in setOf(L4sProtocol.CW_OPTIONS,L4sProtocol.MACROS) && response.result<=1) {
                             val valid=when(command) {
@@ -308,13 +335,17 @@ class L4sController(
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING))) return@withContext null
         request(L4sProtocol.MACROS,data)?.takeIf {it.result<=1}?.data
     }
+    override suspend fun offlineEphemerisCommand(data: ByteArray): ByteArray? = withContext(dispatcher) {
+        if(!isConnected || state.value.capabilities?.offlineEphemeris!=true || data.isEmpty()) return@withContext null
+        request(L4sProtocol.EPHEMERIS,data)?.takeIf {it.result<=1}?.data
+    }
     private fun nativeEditingBlocked() = state.value.let { !it.transmitStateKnown || it.txSource!=0 || it.nativeMenuOpen ||
-        it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.cwState in setOf(
+        it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.offlineEphemerisStatus?.busy==true || it.cwState in setOf(
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING) }
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult = withContext(dispatcher) {
         if(!isConnected) return@withContext FrequencyPairResult.FAILED
-        if(!state.value.transmitStateKnown || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true)return@withContext FrequencyPairResult.HELD
+        if(!state.value.transmitStateKnown || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true || state.value.offlineEphemerisStatus?.busy==true)return@withContext FrequencyPairResult.HELD
         if(state.value.txSource!=0 || state.value.cwState in setOf(
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING)) {
@@ -412,7 +443,7 @@ class L4sController(
         val raw=rawTargets ?: return false
         val rawTx=raw.txHz ?: return false
         val current=state.value
-        if(!current.transmitStateKnown || current.nativeMenuOpen || current.profileStore?.busy==true || current.handsetMacroStatus?.busy==true)return false
+        if(!current.transmitStateKnown || current.nativeMenuOpen || current.profileStore?.busy==true || current.handsetMacroStatus?.busy==true || current.offlineEphemerisStatus?.busy==true)return false
         val expected=com.rtbishop.look4sat.core.domain.repository.AppliedRadioFrequencies(
             com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(raw.rxHz,current.nativeRxCorrectionHz,tuningStepHz()),
             com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(rawTx,current.nativeTxCorrectionHz,tuningStepHz()))

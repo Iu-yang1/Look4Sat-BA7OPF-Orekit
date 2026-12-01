@@ -8,6 +8,7 @@ on:
       - 'feature/settings/**'
       - 'feature/radar/**'
       - '.github/workflows/iss-oem-regression.yml'
+      - '.github/workflows/usb-cat-regression.yml'
   workflow_dispatch:
 
 permissions:
@@ -72,7 +73,7 @@ jobs:
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'ndk;26.1.10909125' 'cmake;3.22.1'
       - name: Assert real ephemeris parsing, hybrid propagation and pass regressions
         run: |
-          ./gradlew --no-daemon :core:data:testDebugUnitTest --tests '*IssOemOrbitTest' --tests '*OrekitOrbitEngineTest' --tests '*SatelliteTypeSettingsMigrationTest' --tests '*DatabaseRepoTest' --tests '*IssOemEndToEndTest'
+          ./gradlew --no-daemon --no-build-cache :core:data:testDebugUnitTest --rerun --tests '*IssOemOrbitTest' --tests '*OrekitOrbitEngineTest' --tests '*SatelliteTypeSettingsMigrationTest' --tests '*DatabaseRepoTest' --tests '*IssOemEndToEndTest'
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET

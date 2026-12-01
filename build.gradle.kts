@@ -11,3 +11,10 @@ tasks.register("clean", Delete::class.java) {
     description = "Cleans the build directory"
     delete(rootProject.layout.buildDirectory)
 }
+
+// Robolectric's default repo1 endpoint is unreliable on some CI runners.
+subprojects {
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    }
+}

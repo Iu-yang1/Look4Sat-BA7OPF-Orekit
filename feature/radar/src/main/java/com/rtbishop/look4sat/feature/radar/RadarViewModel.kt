@@ -403,6 +403,7 @@ class RadarViewModel(
                             calculatorReference=state.radioControl.updatedCalculatorReference(svc,
                                 com.rtbishop.look4sat.core.domain.utility.DopplerFrequencyCalculator.parseOffsetHz(
                                     svc.selectedTransponder?.catnum?.let(settingsRepo::getSatelliteOffset).orEmpty())),
+                            offlineSyncProgress=svc.offlineSyncProgress,
                             serviceEditingLocked=svc.frequencyEditingLocked
                         )
                     )
@@ -464,6 +465,8 @@ class RadarViewModel(
             else->false
         })return
         when (action) {
+            RadarAction.SyncOfflineEphemeris -> _uiState.value.currentPass?.let {trackingService.syncOfflineEphemeris(it,stationPos)}
+            RadarAction.CancelOfflineEphemeris -> trackingService.cancelOfflineEphemerisSync()
             is RadarAction.AddToCalendar -> addToCalendar(action.name, action.aosTime, action.losTime)
             is RadarAction.ToggleFavoriteTransponder -> {
                 val pass = _uiState.value.currentPass ?: return

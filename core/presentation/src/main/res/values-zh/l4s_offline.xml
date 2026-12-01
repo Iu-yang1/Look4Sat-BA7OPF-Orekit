@@ -1,0 +1,6 @@
+<resources>
+    <string name="rc_l4s_offline_sync">同步离线过境</string>
+    <string name="rc_l4s_offline_progress">正在同步离线过境：%1$d%%</string>
+    <string name="rc_l4s_offline_cancel">取消同步</string>
+    <string name="rc_l4s_offline_ready">已保存。断开 USB 后，在手台 L4S 页面使用上下键选择过境，按 8 启动。</string>
+</resources>

@@ -19,6 +19,14 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk=[28],qualifiers="en-w411dp-h891dp-port")
 class RecordingPanelTest {
     @get:Rule val compose=createComposeRule()
+
+    @org.junit.Before fun grantMergedReceiverPermission() {
+        // AndroidX Core declares this signature permission in the merged app
+        // manifest; Robolectric's API 28 library test package does not grant it.
+        val application=org.robolectric.RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(application).grantPermissions(
+            application.packageName+".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+    }
     private class Recorder: IRecordingService {
         override val state=MutableStateFlow(RecordingState())
         override val files=MutableStateFlow(emptyList<RecordingFile>())

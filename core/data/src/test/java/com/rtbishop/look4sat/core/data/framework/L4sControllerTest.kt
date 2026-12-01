@@ -15,6 +15,44 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class L4sControllerTest {
+    @Test fun everyNewSessionSynchronizesUtcAndLegacySkipsClock()=runTest {
+        val transport=ScriptedL4sTransport(offline=true)
+        var utc=1796000000000L
+        var session=7L
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler),
+            utcNow={utc},newSession={session++})
+        assertTrue(radio.connect())
+        assertEquals(listOf(utc),transport.synchronizedUtc)
+        assertTrue(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
+        assertTrue(transport.commands.indexOf(L4sProtocol.OPEN)<transport.commands.indexOf(L4sProtocol.EPHEMERIS))
+        radio.disconnect()
+        utc+=120000
+        assertTrue(radio.connect())
+        assertEquals(listOf(utc-120000,utc),transport.synchronizedUtc)
+        radio.disconnect()
+        val legacy=ScriptedL4sTransport()
+        val old=L4sController(legacy,backgroundScope,StandardTestDispatcher(testScheduler))
+        assertTrue(old.connect())
+        assertFalse(legacy.commands.contains(L4sProtocol.EPHEMERIS))
+        old.disconnect()
+    }
+
+    @Test fun rejectedClockRetriesWithoutDisablingOnlineControl()=runTest {
+        val transport=ScriptedL4sTransport(offline=true)
+        transport.rejectClock=true
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler),
+            utcNow={1796000000000L})
+        assertTrue(radio.connect())
+        assertFalse(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
+        transport.rejectClock=false
+        // The mock fragments replies into 3-byte reads; include the serial
+        // response processing time in addition to the five 400 ms delays.
+        advanceTimeBy(4000);runCurrent()
+        assertTrue(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
+        assertEquals(listOf(1796000000000L),transport.synchronizedUtc)
+        radio.disconnect()
+    }
+
     @Test fun cancelledHandshakeClosesUsbEvenWhenCallerIsCancelled() = runTest {
         val writing = kotlinx.coroutines.CompletableDeferred<Unit>()
         var closed = false
@@ -436,7 +474,8 @@ private class ScriptedL4sTransport(
     private val ignorePair:Boolean=false,
     private val acceptPairOnly:Boolean=false,
     private var dropFirstCwReply:Boolean=false,
-    private val extensions:Boolean=false
+    private val extensions:Boolean=false,
+    private val offline:Boolean=false
 ):RadioTransport {
     var nextReadDelay=0L
     var readChunkSize=3
@@ -455,6 +494,8 @@ private class ScriptedL4sTransport(
     override fun setCdcDtrOnConnect(enabled:Boolean) { dtrOnConnect=enabled }
     override var isConnected=false
     var closeSession=false
+    var rejectClock=false
+    val synchronizedUtc=mutableListOf<Long>()
     val commands=mutableListOf<Int>()
     val requests=mutableListOf<ByteArray>()
     var cwStarts=0
@@ -488,7 +529,7 @@ private class ScriptedL4sTransport(
             data=ByteArray(42)
             "L4S1".toByteArray().copyInto(data);data[4]=3
             val bits=if(profiles)463 else if(nativeSettings)207 else if(displayContext)79 else 15
-            L4sProtocol.put32(data,5,(bits or if(extensions)3072 else 0).toLong());L4sProtocol.put16(data,9,10)
+            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0)).toLong());L4sProtocol.put16(data,9,10)
             data[11]=92;data[12]=10;data[13]=45;L4sProtocol.put16(data,14,1500)
             L4sProtocol.put32(data,16,18000000);L4sProtocol.put32(data,20,1300000000)
             "mock-v1".toByteArray().copyInto(data,24);data[40]=15;data[41]=9
@@ -532,6 +573,12 @@ private class ScriptedL4sTransport(
                 L4sProtocol.put32(data,64,-500);L4sProtocol.put32(data,68,750)
                 L4sProtocol.put16(data,72,step);L4sProtocol.put32(data,74,profileGeneration);data[78]=56
             }
+        }
+        if(command==L4sProtocol.EPHEMERIS && offline) {
+            assertEquals(1,p[12].toInt())
+            if(rejectClock) result=4 else synchronizedUtc+=java.nio.ByteBuffer.wrap(p,13,8)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN).long
+            data=ByteArray(18).also {it[0]=1;it[3]=if(rejectClock)0 else 1}
         }
         if(command==L4sProtocol.CW_OPTIONS) data=byteArrayOf(1,25,70,4,60,0,0,0)
         if(command==L4sProtocol.MACROS) data=ByteArray(10).also {it[0]=1;it[1]=(-1).toByte()}

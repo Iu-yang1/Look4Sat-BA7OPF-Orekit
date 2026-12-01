@@ -27,7 +27,8 @@ data class RemoteRadioCapabilities(
     val cwOptions: Boolean = false,
     val handsetMacros: Boolean = false,
     val passClock: Boolean = false,
-    val handsetMacroSlots: Int = 8
+    val handsetMacroSlots: Int = 8,
+    val offlineEphemeris: Boolean = false
 )
 
 data class RadioTrackingDisplay(val satelliteName: String, val azimuthDegrees: Double, val elevationDegrees: Double,
@@ -121,6 +122,7 @@ data class RemoteRadioState(
     val isN76: Boolean = false,
     val nativeCwOptions: NativeCwOptions? = null,
     val handsetMacroStatus: HandsetMacroStatus? = null,
+    val offlineEphemerisStatus: OfflineEphemerisStatus? = null,
 )
 
 object CwTransmitText {
@@ -149,4 +151,10 @@ object CwTransmitText {
 object CwTransmitPresets {
     val defaults=listOf("CQ CQ CQ", "DE", "K", "RR")
     fun normalize(text: String): String = CwMessageTemplate.normalize(text)
+}
+
+
+data class OfflineEphemerisStatus(val phase: Int, val pending: Boolean, val clockValid: Boolean,
+    val generation: Long, val transaction: Long, val offset: Long, val count: Int) {
+    val busy get() = pending || phase in 1..4
 }

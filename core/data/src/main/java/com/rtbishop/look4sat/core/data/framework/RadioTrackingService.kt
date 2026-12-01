@@ -134,6 +134,92 @@ class RadioTrackingService(
     @Volatile private var ctcssExplicit = false
     private var manualJob: Job? = null
     private var macroSyncJob: Job? = null
+    private var offlineSyncJob: Job? = null
+
+    override fun cancelOfflineEphemerisSync() { offlineSyncJob?.cancel() }
+
+    override fun syncOfflineEphemeris(pass: OrbitalPass, observer: com.rtbishop.look4sat.core.domain.predict.GeoPos) {
+        if (offlineSyncJob?.isActive==true || userFrequencyEditingBlocked()) return
+        val radio=txController ?: return
+        val transponder=_state.value.selectedTransponder ?: return
+        if(transponder.catnum!=pass.catNum || radio.remoteState?.value?.capabilities?.offlineEphemeris!=true) return
+        val rx=_state.value.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?: transponder.downlinkLow ?: return
+        val tx=_state.value.nominalTxFrequencyHz ?: nativeBaseOverride?.txHz ?: transponder.uplinkLow ?: 0L
+        val key=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
+            .chunked(2).map {it.toInt(16).toByte()}.toByteArray()
+        val remote=radio.remoteState?.value ?: return
+        val txMode=controlUplinkMode(transponder)
+        val rxMode=controlDownlinkMode(transponder,txMode)
+        fun modeId(value:String?):Int?=when(value) {
+            "FM","NFM" -> 0
+            "AM" -> 1
+            "USB" -> 2
+            "CW" -> 3
+            else -> null
+        }
+        val txId=if(tx==0L)0 else modeId(txMode)
+        val rxId=modeId(rxMode)
+        if(rxId==null || txId !in listOf(0,3)) {
+            failTrackingCommand("Offline mode is not supported by the handset")
+            return
+        }
+        val radioConfig=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
+            rxMode=rxId,txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
+            stepHz=com.rtbishop.look4sat.core.domain.repository.normalizeL4sStep(settingsRepo.radioControlSettings.value.l4sDopplerStepHz).toInt(),
+            txToneTenths=if(txId==0)kotlin.math.round((_state.value.ctcssTone ?: 0.0)*10).toInt() else 0,
+            rxToneTenths=if(rxId==0)kotlin.math.round((remote.rxCtcssHz ?: 0.0)*10).toInt() else 0,
+            rxCorrectionHz=remote.nativeRxCorrectionHz.toInt(),txCorrectionHz=remote.nativeTxCorrectionHz.toInt())
+        val name=pass.name.take(16).map {if(it in ' '..'~')it else '?'}.joinToString("")
+        offlineSyncJob=appScope.launch {
+            pendingControls.incrementAndGet()
+            _state.update {it.copy(offlineSyncProgress=0)}
+            try {
+                trackingJob?.cancelAndJoin();trackingJob=null
+                _state.update {it.copy(isActive=false,trackingPhase=TrackingPhase.IDLE)}
+                val now=clock.nowMillis()
+                val session=satelliteRepo.orbit.openSession(pass.orbitalObject)
+                val imageFactory: suspend (Long)->ByteArray = {generation ->
+                    withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
+                        val validity=minOf(now+86400000L,session.position(observer,now).orbitValidUntilMillis ?: Long.MAX_VALUE)
+                        val interval=eph.TRACKING_INTERVAL_MS
+                        check(validity>now) {"Orbit data has expired"}
+                        val context=currentCoroutineContext()
+                        val windows=(listOf(pass)+session.passes(observer,now,validity){context.ensureActive()})
+                            .distinctBy {it.aosTime/1000}.filter {it.losTime>now && it.losTime+interval<=validity && !it.hasDecayed}
+                            .sortedBy {it.aosTime}
+                        var used=eph.BANK_HEADER
+                        val records=windows.mapNotNull {window ->
+                            val start=maxOf(window.aosTime,now)
+                            val size=eph.PASS_HEADER+6*((window.losTime-start+interval-1)/interval+1)
+                            if(size>eph.BANK_SIZE-used) null else {
+                                used+=size.toInt()
+                                com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
+                                    pass.catNum,start,window.losTime,rx,tx,key,name,radioConfig) {t ->
+                                        context.ensureActive();session.position(observer,t)
+                                    }
+                            }
+                        }
+                        check(records.isNotEmpty()) {"No valid passes to cache"}
+                        eph.encode(generation,now,validity,com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Station(
+                            (observer.latitude*1e7).toInt(),(observer.longitude*1e7).toInt(),observer.altitude.toInt()),records,intervalMs=interval)
+                    }
+                }
+                L4sOfflineSync.upload(imageFactory,{clock.nowMillis()},
+                    command={data -> transmitMutex.withLock {
+                        check(txController===radio && radio.isConnected && !hasTransmitClaim)
+                        radio.offlineEphemerisCommand(data)
+                    }},
+                    progress={percent -> _state.update {it.copy(offlineSyncProgress=percent)}})
+                diagnose("offline-ephemeris","Offline ephemeris upload verified")
+            } catch(e: CancellationException) {throw e}
+            catch(e: Exception) {failTrackingCommand(e.message ?: "Offline ephemeris sync failed")}
+            finally {
+                pendingControls.decrementAndGet()
+                _state.update {it.copy(offlineSyncProgress=null)}
+            }
+        }
+    }
     @Volatile private var manualOwner = RadioTransmitOwner.NONE
     private val manualEpoch = AtomicLong()
     private val tuningWake = Channel<Unit>(Channel.CONFLATED)
@@ -572,7 +658,7 @@ class RadioTrackingService(
                 audio = if (settings.n76BluetoothAudio) n76AudioFactory?.invoke(address) else null,
                 options = { settingsRepo.radioControlSettings.value.n76Options }, recorder = n76RecordingFactory?.invoke())
         } else if (profile.isL4s) {
-            L4sController(checkNotNull(transport) { "L4S USB transport is unavailable" }, appScope, diagnostics=diagnostics,
+            L4sController(checkNotNull(transport) { "L4S USB transport is unavailable" }, appScope, diagnostics=diagnostics, utcNow=clock::nowMillis,
                 tuningStepHz={settingsRepo.radioControlSettings.value.l4sDopplerStepHz},
                 correctionStepHz={settingsRepo.radioControlSettings.value.l4sCorrectionEditStepHz})
         } else if (!usesHamlib && (profile.isFtx1 || profile.isFt991)) {
@@ -672,6 +758,7 @@ class RadioTrackingService(
 
     private suspend fun disconnectRadiosLocked() {
         diagnose("disconnect/start", "disconnect requested")
+        offlineSyncJob?.cancelAndJoin();offlineSyncJob=null
         macroSyncJob?.cancelAndJoin();macroSyncJob=null
         cancelTrackingAndJoin()
         emergencyPttOff()
