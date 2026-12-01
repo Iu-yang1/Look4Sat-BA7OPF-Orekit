@@ -45,7 +45,9 @@ class L4sControllerTest {
         assertTrue(radio.connect())
         assertFalse(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
         transport.rejectClock=false
-        advanceTimeBy(2400);runCurrent()
+        // The mock fragments replies into 3-byte reads; include the serial
+        // response processing time in addition to the five 400 ms delays.
+        advanceTimeBy(4000);runCurrent()
         assertTrue(radio.remoteState.value.offlineEphemerisStatus!!.clockValid)
         assertEquals(listOf(1796000000000L),transport.synchronizedUtc)
         radio.disconnect()
