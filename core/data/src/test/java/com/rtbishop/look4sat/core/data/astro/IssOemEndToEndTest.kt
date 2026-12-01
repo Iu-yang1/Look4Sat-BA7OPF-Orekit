@@ -141,7 +141,7 @@ class IssOemEndToEndTest {
             val correction = repo.getRadios(target, site, listOf(radio), epoch(point.date)).single()
             assertEquals((437800000 * (1-expected[3]/299792458.0)).toLong(), correction.downlinkLow)
             assertEquals((145990000 * (1+expected[3]/299792458.0)).toLong(), correction.uplinkLow)
-            // Compare actual L4E1 bytes (production sampling interval) with the pinned orbit
+            // Compare actual L4E2 bytes (production sampling interval) with the pinned orbit
             // at points between samples, before the user's tuning-step rounding.
             val eph = com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
             val record = com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
@@ -162,7 +162,7 @@ class IssOemEndToEndTest {
                 val elapsed = time-pass.aosTime
                 val i = (elapsed/interval).toInt()
                 val fraction = (elapsed%interval)/interval.toDouble()
-                val a = 320+i*6
+                val a = eph.BANK_HEADER+eph.PASS_HEADER+i*6
                 val b = if(fraction == 0.0) a else a+6
                 fun sample(p: Int) = buf.getShort(p).toInt()
                 fun roundedDelta(delta: Int): Int = (abs(delta)*fraction).roundToInt() * if(delta<0) -1 else 1
@@ -180,7 +180,7 @@ class IssOemEndToEndTest {
                 maxEl = max(maxEl,abs(Math.toDegrees(truth.elevation)-el))
                 sampleCount++
             }
-            println("L4E1 REAL ISS samples=$sampleCount rxHz=$maxRx txHz=$maxTx azDeg=$maxAz elDeg=$maxEl")
+            println("L4E2 REAL ISS samples=$sampleCount rxHz=$maxRx txHz=$maxTx azDeg=$maxAz elDeg=$maxEl")
             assertTrue("Offline RX Doppler interpolation error $maxRx Hz",maxRx <= 10)
             assertTrue("Offline TX Doppler interpolation error $maxTx Hz",maxTx <= 10)
             assertTrue("Offline angular interpolation error $maxAz/$maxEl degrees",maxAz <= .2 && maxEl <= .2)

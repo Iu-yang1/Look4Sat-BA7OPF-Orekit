@@ -10,20 +10,33 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 import kotlin.math.roundToInt
 
-/** L4E1 portable image; the radio writes the commit word only after verification. */
+/** L4E2 portable image; the radio writes the commit word only after verification. */
 object L4sOfflineEphemeris {
     const val BANK_SIZE = 65536
     // Chosen from the real ISS trajectory error budget; the wire format still supports other steps.
     const val TRACKING_INTERVAL_MS = 1000
     const val BANK_HEADER = 256
-    const val PASS_HEADER = 64
+    const val PASS_HEADER = 80
     const val VELOCITY = 1
     const val OFFSETS = 2
     const val COMMIT_OFFSET = 56
-    private const val MAGIC = 0x3145344c
+    private const val MAGIC = 0x3245344c
     private const val COMMITTED = 0x54494d43
 
     data class Station(val latitudeE7: Int, val longitudeE7: Int, val altitudeM: Int)
+
+    data class RadioConfig(
+        val rxMode: Int = 0, val txMode: Int = 0, val narrow: Int = 0,
+        val stepHz: Int = 100, val txToneTenths: Int = 0, val rxToneTenths: Int = 0,
+        val rxCorrectionHz: Int = 0, val txCorrectionHz: Int = 0
+    ) {
+        init {
+            require(rxMode in 0..3 && txMode in listOf(0, 3) && narrow in 0..2)
+            require(stepHz in 10..10000 && stepHz % 10 == 0)
+            require(txToneTenths in 0..65535 && rxToneTenths in 0..65535)
+            require(rxCorrectionHz in -100000..100000 && txCorrectionHz in -100000..100000)
+        }
+    }
 
     data class Pass(
         val norad: Int,
@@ -33,6 +46,7 @@ object L4sOfflineEphemeris {
         val txBaseHz: Long,
         val profileKey: ByteArray,
         val name: String,
+        val radio: RadioConfig = RadioConfig(),
         val positionAt: (Long) -> OrbitalPos
     )
 
@@ -52,7 +66,7 @@ object L4sOfflineEphemeris {
         val pointSize = when (encoding) {
             VELOCITY -> 6
             OFFSETS -> 8
-            else -> error("Unknown L4E1 encoding")
+            else -> error("Unknown L4E2 encoding")
         }
         val bank = ByteBuffer.allocate(BANK_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         bank.position(BANK_HEADER)
@@ -64,7 +78,7 @@ object L4sOfflineEphemeris {
             require(count in 2..65535 && count * pointSize + PASS_HEADER <= bank.remaining())
             require((count - 1) * intervalMs <= validUntilMs - pass.startMs)
             require(pass.norad > 0 && pass.profileKey.size == 16)
-            require(pass.rxBaseHz in 1..0xffffffffL && pass.txBaseHz in 0..0xffffffffL)
+            require(pass.rxBaseHz in 18000000..1300000000 && (pass.txBaseHz == 0L || pass.txBaseHz in 18000000..1300000000))
             require(pass.name.all { it.code in 32..126 })
             bank.putInt(pass.norad).putLong(pass.startMs)
             bank.putShort(count.toShort()).putShort(intervalMs.toShort())
@@ -73,6 +87,10 @@ object L4sOfflineEphemeris {
             bank.put(pass.profileKey)
             bank.put(pass.name.toByteArray(Charsets.US_ASCII).copyOf(16))
             bank.putInt(duration.toInt())
+            val radio = pass.radio
+            bank.put((radio.rxMode or (radio.narrow shl 2)).toByte()).put(radio.txMode.toByte())
+            bank.putShort(radio.stepHz.toShort()).putShort(radio.txToneTenths.toShort()).putShort(radio.rxToneTenths.toShort())
+            bank.putInt(radio.rxCorrectionHz).putInt(radio.txCorrectionHz)
             repeat(count.toInt()) { index ->
                 val time = pass.startMs + index.toLong() * intervalMs
                 val position = pass.positionAt(time)
@@ -82,7 +100,7 @@ object L4sOfflineEphemeris {
         }
         val used = bank.position()
         bank.position(0)
-        bank.putInt(MAGIC).putShort(1).putShort(BANK_HEADER.toShort())
+        bank.putInt(MAGIC).putShort(2).putShort(BANK_HEADER.toShort())
         bank.putInt(used).putInt(generation.toInt())
         bank.putShort(passes.size.toShort()).putShort(0)
         bank.putInt(crc(bank.array(), BANK_HEADER, used - BANK_HEADER))

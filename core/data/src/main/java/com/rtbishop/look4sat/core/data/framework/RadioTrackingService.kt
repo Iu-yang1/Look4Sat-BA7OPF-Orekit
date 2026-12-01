@@ -147,6 +147,28 @@ class RadioTrackingService(
         val tx=_state.value.nominalTxFrequencyHz ?: nativeBaseOverride?.txHz ?: transponder.uplinkLow ?: 0L
         val key=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
             .chunked(2).map {it.toInt(16).toByte()}.toByteArray()
+        val remote=radio.remoteState?.value ?: return
+        val txMode=controlUplinkMode(transponder)
+        val rxMode=controlDownlinkMode(transponder,txMode)
+        fun modeId(value:String?):Int?=when(value) {
+            "FM","NFM" -> 0
+            "AM" -> 1
+            "USB" -> 2
+            "CW" -> 3
+            else -> null
+        }
+        val txId=if(tx==0L)0 else modeId(txMode)
+        val rxId=modeId(rxMode)
+        if(rxId==null || txId !in listOf(0,3)) {
+            failTrackingCommand("Offline mode is not supported by the handset")
+            return
+        }
+        val radioConfig=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
+            rxMode=rxId,txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
+            stepHz=com.rtbishop.look4sat.core.domain.repository.normalizeL4sStep(settingsRepo.radioControlSettings.value.l4sDopplerStepHz).toInt(),
+            txToneTenths=if(txId==0)kotlin.math.round((_state.value.ctcssTone ?: 0.0)*10).toInt() else 0,
+            rxToneTenths=if(rxId==0)kotlin.math.round((remote.rxCtcssHz ?: 0.0)*10).toInt() else 0,
+            rxCorrectionHz=remote.nativeRxCorrectionHz.toInt(),txCorrectionHz=remote.nativeTxCorrectionHz.toInt())
         val name=pass.name.take(16).map {if(it in ' '..'~')it else '?'}.joinToString("")
         offlineSyncJob=appScope.launch {
             pendingControls.incrementAndGet()
@@ -173,7 +195,7 @@ class RadioTrackingService(
                             if(size>eph.BANK_SIZE-used) null else {
                                 used+=size.toInt()
                                 com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
-                                    pass.catNum,start,window.losTime,rx,tx,key,name) {t ->
+                                    pass.catNum,start,window.losTime,rx,tx,key,name,radioConfig) {t ->
                                         context.ensureActive();session.position(observer,t)
                                     }
                             }

@@ -2,5 +2,5 @@
     <string name="rc_l4s_offline_sync">Sync offline passes</string>
     <string name="rc_l4s_offline_progress">Uploading offline passes: %1$d%%</string>
     <string name="rc_l4s_offline_cancel">Cancel upload</string>
-    <string name="rc_l4s_offline_ready">Saved. Disconnect USB, then press MENU on the handset L4S page.</string>
+    <string name="rc_l4s_offline_ready">Saved. Disconnect USB; use UP/DOWN to select a pass and 8 to start on the L4S page.</string>
 </resources>

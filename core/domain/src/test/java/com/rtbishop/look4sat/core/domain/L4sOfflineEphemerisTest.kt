@@ -26,18 +26,20 @@ class L4sOfflineEphemerisTest {
     fun velocityImageMatchesWireContract() {
         val bytes = Eph.encode(7, start, start + 10000, station, listOf(pass()))
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(332, bytes.size)
-        assertEquals(0x3145344c, b.getInt(0))
+        assertEquals(348, bytes.size)
+        assertEquals(0x3245344c, b.getInt(0))
         assertEquals(0x54494d43, b.getInt(56))
-        assertEquals(CRC32().apply { update(bytes, 256, 76) }.value.toInt(), b.getInt(20))
+        assertEquals(CRC32().apply { update(bytes, 256, 92) }.value.toInt(), b.getInt(20))
         assertEquals(CRC32().apply { update(bytes, 0, 52) }.value.toInt(), b.getInt(52))
         assertEquals(27607, b.getInt(256))
         assertEquals(start, b.getLong(260))
         assertEquals(2, b.getShort(268).toInt())
         assertEquals(5000, b.getShort(270).toInt())
-        assertEquals(-2000, b.getShort(320).toInt())
-        assertEquals(3590, b.getShort(322).toInt())
-        assertEquals(2000, b.getShort(326).toInt())
+        assertEquals(2, b.getShort(4).toInt())
+        assertEquals(100, b.getShort(322).toInt())
+        assertEquals(-2000, b.getShort(336).toInt())
+        assertEquals(3590, b.getShort(338).toInt())
+        assertEquals(2000, b.getShort(342).toInt())
     }
 
     @Test
@@ -45,11 +47,11 @@ class L4sOfflineEphemerisTest {
         val bytes = Eph.encode(7, start, start + 15000, station, listOf(pass(start + 7000)),
             encoding = Eph.OFFSETS)
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(344, bytes.size)
+        assertEquals(360, bytes.size)
         assertEquals(3, b.getShort(268).toInt())
         assertEquals(7000, b.getInt(316))
-        assertTrue(b.getShort(320) > 0)
-        assertTrue(b.getShort(322) < 0)
+        assertTrue(b.getShort(336) > 0)
+        assertTrue(b.getShort(338) < 0)
     }
 
     @Test(expected = IllegalArgumentException::class)
