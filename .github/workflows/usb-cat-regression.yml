@@ -63,18 +63,28 @@ jobs:
           else:
               raise SystemExit("L4S simulator failed to start")
           PY
-          L4S_SIMULATOR_PORT=4534 ./gradlew --no-daemon :core:domain:test :core:data:testDebugUnitTest
+          L4S_SIMULATOR_PORT=4534 ./gradlew --no-daemon --no-build-cache :core:domain:test :core:data:testDebugUnitTest --rerun
           python3 - <<'PY'
           import pathlib,xml.etree.ElementTree as ET
           reports=list(pathlib.Path('core/data/build/test-results').rglob('TEST-*L4sSimulatorTest.xml'))
-          assert reports, 'C/Kotlin integration report missing'
-          suites=[ET.parse(p).getroot() for p in reports]
-          assert any(int(s.attrib['tests'])>=2 and all(int(s.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped')) for s in suites)
+          assert len(reports) == 1, 'Expected exactly one fresh C/Kotlin integration report'
+          suite=ET.parse(reports[0]).getroot()
+          names={case.attrib['name'] for case in suite.findall('testcase')}
+          expected={'kotlinControllerInteroperatesWithProductionCStateMachine', 'realKotlinImageCommitsInProductionCFirmwareAndSurvivesReconnect'}
+          assert expected <= names, (expected, names)
+          assert int(suite.attrib['tests']) >= len(expected) and all(int(suite.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped'))
           print('Production C/Kotlin integration executed without skips')
           PY
       - name: Radar, map and Android application regression
         if: success()
         run: ./gradlew --no-daemon :feature:radar:testDebugUnitTest :feature:map:testDebugUnitTest :app:compileDebugKotlin
+      - name: Assemble side-by-side L4S development APK
+        run: ./gradlew --no-daemon -Pl4sDevelopment=true :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: look4sat-l4s-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
