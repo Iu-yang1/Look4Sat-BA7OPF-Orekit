@@ -177,7 +177,7 @@ class RadioTrackingService(
                             }
                         }
                         check(records.isNotEmpty()) {"No valid passes to cache"}
-                        eph.encode(generation,now,validity,eph.Station(
+                        eph.encode(generation,now,validity,com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Station(
                             (observer.latitude*1e7).toInt(),(observer.longitude*1e7).toInt(),observer.altitude.toInt()),records)
                     }
                 }
