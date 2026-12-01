@@ -182,6 +182,18 @@ class L4sController(
                 if(replyResponse!=null) {
                     val response=replyResponse
                     if(command!=L4sProtocol.KEEPALIVE) diagnose("l4s/reply","cmd=$label seq=$seq result=${response.result} rxBytes=$receivedBytes")
+                    if(command==L4sProtocol.EPHEMERIS) {
+                        if(response.result==3) {
+                            isConnected=false;armed=false;requestedPair=null
+                            state.update {it.copy(connected=false,error=L4sProtocol.error(3))}
+                            return@withLock response
+                        }
+                        val status=L4sProtocol.offlineStatus(response.data)
+                        if(status==null) {state.update {it.copy(error="Malformed offline ephemeris reply")};return@withLock null}
+                        if(status.busy) {armed=false;requestedPair=null}
+                        state.update {it.copy(offlineEphemerisStatus=status,error=if(response.result>1)L4sProtocol.error(response.result) else null)}
+                        return@withLock response
+                    }
                     if(command!=L4sProtocol.HELLO) {
                         if(command in setOf(L4sProtocol.CW_OPTIONS,L4sProtocol.MACROS) && response.result<=1) {
                             val valid=when(command) {
@@ -308,13 +320,17 @@ class L4sController(
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING))) return@withContext null
         request(L4sProtocol.MACROS,data)?.takeIf {it.result<=1}?.data
     }
+    override suspend fun offlineEphemerisCommand(data: ByteArray): ByteArray? = withContext(dispatcher) {
+        if(!isConnected || state.value.capabilities?.offlineEphemeris!=true || data.isEmpty()) return@withContext null
+        request(L4sProtocol.EPHEMERIS,data)?.takeIf {it.result<=1}?.data
+    }
     private fun nativeEditingBlocked() = state.value.let { !it.transmitStateKnown || it.txSource!=0 || it.nativeMenuOpen ||
-        it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.cwState in setOf(
+        it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.offlineEphemerisStatus?.busy==true || it.cwState in setOf(
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING) }
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult = withContext(dispatcher) {
         if(!isConnected) return@withContext FrequencyPairResult.FAILED
-        if(!state.value.transmitStateKnown || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true)return@withContext FrequencyPairResult.HELD
+        if(!state.value.transmitStateKnown || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true || state.value.offlineEphemerisStatus?.busy==true)return@withContext FrequencyPairResult.HELD
         if(state.value.txSource!=0 || state.value.cwState in setOf(
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING)) {
@@ -412,7 +428,7 @@ class L4sController(
         val raw=rawTargets ?: return false
         val rawTx=raw.txHz ?: return false
         val current=state.value
-        if(!current.transmitStateKnown || current.nativeMenuOpen || current.profileStore?.busy==true || current.handsetMacroStatus?.busy==true)return false
+        if(!current.transmitStateKnown || current.nativeMenuOpen || current.profileStore?.busy==true || current.handsetMacroStatus?.busy==true || current.offlineEphemerisStatus?.busy==true)return false
         val expected=com.rtbishop.look4sat.core.domain.repository.AppliedRadioFrequencies(
             com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(raw.rxHz,current.nativeRxCorrectionHz,tuningStepHz()),
             com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(rawTx,current.nativeTxCorrectionHz,tuningStepHz()))

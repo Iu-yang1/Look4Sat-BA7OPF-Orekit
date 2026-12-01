@@ -71,6 +71,22 @@ internal fun RemoteRadioControls(control: RadioControlSubState, onAction: (Radar
     val pttLabel = stringResource(R.string.rc_l4s_hold)
     DisposableEffect(Unit) { onDispose { action(RadarAction.StopRemoteTx) } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (caps?.offlineEphemeris==true) {
+            val progress=control.offlineSyncProgress
+            if(progress!=null) {
+                Text(stringResource(R.string.rc_l4s_offline_progress,progress))
+                OutlinedButton(onClick={onAction(RadarAction.CancelOfflineEphemeris)}) {
+                    Text(stringResource(R.string.rc_l4s_offline_cancel))
+                }
+            } else {
+                OutlinedButton(onClick={onAction(RadarAction.SyncOfflineEphemeris)},
+                    enabled=!control.frequencyEditingLocked && control.selectedTransponderUuid!=null) {
+                    Text(stringResource(R.string.rc_l4s_offline_sync))
+                }
+                if(remote.offlineEphemerisStatus?.phase==5)
+                    Text(stringResource(R.string.rc_l4s_offline_ready),style=MaterialTheme.typography.bodySmall)
+            }
+        }
         if (caps?.cwText == true) {
             cwBlockReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }

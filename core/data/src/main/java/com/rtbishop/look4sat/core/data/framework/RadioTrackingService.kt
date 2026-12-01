@@ -134,6 +134,68 @@ class RadioTrackingService(
     @Volatile private var ctcssExplicit = false
     private var manualJob: Job? = null
     private var macroSyncJob: Job? = null
+    private var offlineSyncJob: Job? = null
+
+    override fun cancelOfflineEphemerisSync() { offlineSyncJob?.cancel() }
+
+    override fun syncOfflineEphemeris(pass: OrbitalPass, observer: com.rtbishop.look4sat.core.domain.predict.GeoPos) {
+        if (offlineSyncJob?.isActive==true || userFrequencyEditingBlocked()) return
+        val radio=txController ?: return
+        val transponder=_state.value.selectedTransponder ?: return
+        if(transponder.catnum!=pass.catNum || radio.remoteState?.value?.capabilities?.offlineEphemeris!=true) return
+        val rx=_state.value.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?: transponder.downlinkLow ?: return
+        val tx=_state.value.nominalTxFrequencyHz ?: nativeBaseOverride?.txHz ?: transponder.uplinkLow ?: 0L
+        val key=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
+            .chunked(2).map {it.toInt(16).toByte()}.toByteArray()
+        val name=pass.name.take(16).map {if(it in ' '..'~')it else '?'}.joinToString("")
+        offlineSyncJob=appScope.launch {
+            pendingControls.incrementAndGet()
+            _state.update {it.copy(offlineSyncProgress=0)}
+            try {
+                trackingJob?.cancelAndJoin();trackingJob=null
+                _state.update {it.copy(isActive=false,trackingPhase=TrackingPhase.IDLE)}
+                val now=clock.nowMillis()
+                val session=satelliteRepo.orbit.openSession(pass.orbitalObject)
+                val imageFactory: suspend (Long)->ByteArray = {generation ->
+                    withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
+                        val validity=minOf(now+86400000L,session.position(observer,now).orbitValidUntilMillis ?: Long.MAX_VALUE)
+                        val context=currentCoroutineContext()
+                        val windows=(listOf(pass)+session.passes(observer,now,validity){context.ensureActive()})
+                            .distinctBy {it.aosTime/1000}.filter {it.losTime>now && it.losTime+5000<=validity}
+                            .sortedBy {it.aosTime}
+                        var used=eph.BANK_HEADER
+                        val records=windows.mapNotNull {window ->
+                            val start=maxOf(window.aosTime,now)
+                            val size=64+6*((window.losTime-start+4999)/5000+1)
+                            if(size>eph.BANK_SIZE-used) null else {
+                                used+=size.toInt()
+                                com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
+                                    pass.catNum,start,window.losTime,rx,tx,key,name) {t ->
+                                        context.ensureActive();session.position(observer,t)
+                                    }
+                            }
+                        }
+                        check(records.isNotEmpty()) {"No valid passes to cache"}
+                        eph.encode(generation,now,validity,eph.Station(
+                            (observer.latitude*1e7).toInt(),(observer.longitude*1e7).toInt(),observer.altitude.toInt()),records)
+                    }
+                }
+                L4sOfflineSync.upload(imageFactory,{clock.nowMillis()},
+                    command={data -> transmitMutex.withLock {
+                        check(txController===radio && radio.isConnected && !hasTransmitClaim)
+                        radio.offlineEphemerisCommand(data)
+                    }},
+                    progress={percent -> _state.update {it.copy(offlineSyncProgress=percent)}})
+                diagnose("offline-ephemeris","Offline ephemeris upload verified")
+            } catch(e: CancellationException) {throw e}
+            catch(e: Exception) {failTrackingCommand(e.message ?: "Offline ephemeris sync failed")}
+            finally {
+                pendingControls.decrementAndGet()
+                _state.update {it.copy(offlineSyncProgress=null)}
+            }
+        }
+    }
     @Volatile private var manualOwner = RadioTransmitOwner.NONE
     private val manualEpoch = AtomicLong()
     private val tuningWake = Channel<Unit>(Channel.CONFLATED)
@@ -672,6 +734,7 @@ class RadioTrackingService(
 
     private suspend fun disconnectRadiosLocked() {
         diagnose("disconnect/start", "disconnect requested")
+        offlineSyncJob?.cancelAndJoin();offlineSyncJob=null
         macroSyncJob?.cancelAndJoin();macroSyncJob=null
         cancelTrackingAndJoin()
         emergencyPttOff()

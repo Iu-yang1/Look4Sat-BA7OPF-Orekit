@@ -59,6 +59,7 @@ data class RadioControlSubState(
     val txDopplerHz:Long?=null,val rxDopplerHz:Long?=null,
     val referenceDirty:Boolean=false,
     val serviceEditingLocked:Boolean=false,
+    val offlineSyncProgress:Int?=null,
     val calculatorReference: CalculatorReference? = null
 ) {
     val catControlsActive get() = catEnabled && catTransport != RadioControlSettings.TRANSPORT_VOX
@@ -164,6 +165,8 @@ data class CwSubState(
 )
 
 sealed interface RadarAction {
+    data object SyncOfflineEphemeris : RadarAction
+    data object CancelOfflineEphemeris : RadarAction
     data class AddToCalendar(val name: String, val aosTime: Long, val losTime: Long) : RadarAction
     data class SelectTransmitter(val uuid: String) : RadarAction
     data class ToggleFavoriteTransponder(val uuid: String, val catnum: Int) : RadarAction
