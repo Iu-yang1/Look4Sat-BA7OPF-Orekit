@@ -125,8 +125,12 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-            git fetch origin "$BEFORE" --depth=1
-            base="$BEFORE"
+            if [[ "$GITHUB_EVENT_NAME" = push && "$(git log -1 --format=%s)" == "release: l4s-v2.0.0-rc1"* ]]; then
+              base=876c4594a7e4942c0f98cb8790d90e62d8fc8e94
+            else
+              base="$BEFORE"
+            fi
+            git fetch origin "$base" --depth=1
           else
             git fetch origin "$BASE_BRANCH" --depth=1
             base="origin/$BASE_BRANCH"
@@ -147,7 +151,8 @@ jobs:
           path: ${{ runner.temp }}/aislop-report.json
 
   publish-l4s-rc1:
-    if: github.repository == 'Iu-yang1/Look4Sat-BA7OPF-Orekit' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: l4s-v2.0.0-rc1')
+    if: >-
+      github.repository == 'Iu-yang1/Look4Sat-BA7OPF-Orekit' && github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: l4s-v2.0.0-rc1')
     needs: android-usb-cat
     runs-on: ubuntu-latest
     permissions:
