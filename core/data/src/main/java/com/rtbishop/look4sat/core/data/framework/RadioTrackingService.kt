@@ -144,32 +144,9 @@ class RadioTrackingService(
         val radio=txController ?: return
         val transponder=_state.value.selectedTransponder ?: return
         if(transponder.catnum!=pass.catNum || radio.remoteState?.value?.capabilities?.offlineEphemeris!=true) return
-        val rx=_state.value.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?: transponder.downlinkLow ?: return
-        val tx=_state.value.nominalTxFrequencyHz ?: nativeBaseOverride?.txHz ?: transponder.uplinkLow ?: 0L
-        val key=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
-            .chunked(2).map {it.toInt(16).toByte()}.toByteArray()
-        val remote=radio.remoteState?.value ?: return
-        val txMode=controlUplinkMode(transponder)
-        val rxMode=controlDownlinkMode(transponder,txMode)
-        fun modeId(value:String?):Int?=when(value) {
-            "FM","NFM" -> 0
-            "AM" -> 1
-            "USB" -> 2
-            "CW" -> 3
-            else -> null
-        }
-        val txId=if(tx==0L)0 else modeId(txMode)
-        val rxId=modeId(rxMode)
-        if(rxId==null || txId !in listOf(0,3)) {
-            failTrackingCommand("Offline mode is not supported by the handset")
-            return
-        }
-        val radioConfig=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
-            rxMode=rxId,txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
-            stepHz=com.rtbishop.look4sat.core.domain.repository.normalizeL4sStep(settingsRepo.radioControlSettings.value.l4sDopplerStepHz).toInt(),
-            txToneTenths=if(txId==0)kotlin.math.round((_state.value.ctcssTone ?: 0.0)*10).toInt() else 0,
-            rxToneTenths=if(rxId==0)kotlin.math.round((remote.rxCtcssHz ?: 0.0)*10).toInt() else 0,
-            rxCorrectionHz=remote.nativeRxCorrectionHz.toInt(),txCorrectionHz=remote.nativeTxCorrectionHz.toInt())
+        val l4s=radio as? L4sController ?: return
+        val profileKey=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
+        val key=profileKey.chunked(2).map {it.toInt(16).toByte()}.toByteArray()
         val name=pass.name.take(16).map {if(it in ' '..'~')it else '?'}.joinToString("")
         offlineSyncJob=appScope.launch {
             pendingControls.incrementAndGet()
@@ -179,9 +156,65 @@ class RadioTrackingService(
                 _state.update {it.copy(isActive=false,trackingPhase=TrackingPhase.IDLE)}
                 val now=clock.nowMillis()
                 val session=satelliteRepo.orbit.openSession(pass.orbitalObject)
+                val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
+                // Snapshot the selected profile AFTER stopping online tracking, not from
+                // a potentially stale display value captured before the coroutine runs.
+                val (bases,radioConfig)=transmitMutex.withLock {
+                    check(txController===radio && radio.isConnected && !hasTransmitClaim)
+                    check(_state.value.selectedTransponder?.uuid==transponder.uuid) {"Selected transponder changed"}
+                    check(l4s.refreshNativeProfile()) {"Could not read current radio reference"}
+                    var remote=l4s.remoteState.value
+                    check(remote.txSource==0 && !remote.nativeMenuOpen) {"Radio is transmitting or editing settings"}
+                    if(remote.nativeProfileKey!=profileKey) {
+                        check(l4s.selectSatelliteProfile(pass.name,transponder.uuid)) {"Could not select offline radio profile"}
+                        remote=l4s.remoteState.value
+                    }
+                    check(remote.nativeProfileKey==profileKey) {"Radio profile identity mismatch"}
+                    val current=_state.value
+                    val position=session.position(observer,now)
+                    val offset=if(DopplerFrequencyCalculator.isLinearTransponder(transponder))
+                        DopplerFrequencyCalculator.parseOffsetHz(settingsRepo.getSatelliteOffset(pass.catNum)) else 0L
+                    val calculated=calculatorTuning?.frequencies(transponder,position,offset)?.let {
+                        com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it.nominalRxHz,it.nominalTxHz)
+                    }
+                    val defaultTx=transponder.uplinkCenterFrequency()
+                    val defaultRx=defaultTx?.let {TransponderMapper.mapUplinkToDownlink(it,transponder)}
+                        ?: transponder.downlinkLow ?: error("No downlink reference")
+                    val localEdit=remote.nativeSettingsModified &&
+                        (remote.nativeProfileGeneration!=reconciledL4sGeneration || !current.referenceDirty)
+                    val displayed=current.nominalRxFrequencyHz?.let {
+                        com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it,current.nominalTxFrequencyHz)
+                    }
+                    val bases=eph.calibratedReference(
+                        handset=remote.nativeBaseFrequencies.takeIf {localEdit},
+                        calculator=calculated, live=nativeBaseOverride,
+                        saved=savedBaseFrequencies(transponder), displayed=displayed,
+                        profile=remote.nativeBaseFrequencies,
+                        defaults=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(defaultRx+offset,defaultTx),
+                        receiveOnly=transponder.uplinkLow==null)
+                    val txMode=controlUplinkMode(transponder)
+                    val rxMode=controlDownlinkMode(transponder,txMode)
+                    fun modeId(value:String?):Int?=when(value) {
+                        "FM","NFM" -> 0
+                        "AM" -> 1
+                        "USB" -> 2
+                        "CW" -> 3
+                        else -> null
+                    }
+                    val txId=if(bases.txHz==null)0 else modeId(txMode)
+                    val rxId=modeId(rxMode)
+                    check(rxId!=null && txId in listOf(0,3)) {"Offline mode is not supported by the handset"}
+                    val config=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
+                        rxMode=checkNotNull(rxId),txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
+                        stepHz=com.rtbishop.look4sat.core.domain.repository.normalizeL4sStep(settingsRepo.radioControlSettings.value.l4sDopplerStepHz).toInt(),
+                        txToneTenths=if(txId==0 && bases.txHz!=null)kotlin.math.round((if(localEdit) remote.txCtcssHz ?: 0.0 else current.ctcssTone ?: 0.0)*10).toInt() else 0,
+                        rxToneTenths=if(rxId==0)kotlin.math.round((remote.rxCtcssHz ?: 0.0)*10).toInt() else 0,
+                        rxCorrectionHz=remote.nativeRxCorrectionHz.toInt(),txCorrectionHz=if(bases.txHz!=null) remote.nativeTxCorrectionHz.toInt() else 0)
+                    bases to config
+                }
+                diagnose("offline-ephemeris/reference","RX reference=${bases.rxHz} TX reference=${bases.txHz}; radio corrections=${radioConfig.rxCorrectionHz}/${radioConfig.txCorrectionHz} Hz")
                 val imageFactory: suspend (Long)->ByteArray = {generation ->
                     withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
                         val validity=minOf(now+86400000L,session.position(observer,now).orbitValidUntilMillis ?: Long.MAX_VALUE)
                         val interval=eph.TRACKING_INTERVAL_MS
                         check(validity>now) {"Orbit data has expired"}
@@ -196,7 +229,7 @@ class RadioTrackingService(
                             if(size>eph.BANK_SIZE-used) null else {
                                 used+=size.toInt()
                                 com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.Pass(
-                                    pass.catNum,start,window.losTime,rx,tx,key,name,radioConfig) {t ->
+                                    pass.catNum,start,window.losTime,bases.rxHz,bases.txHz ?: 0L,key,name,radioConfig) {t ->
                                         context.ensureActive();session.position(observer,t)
                                     }
                             }

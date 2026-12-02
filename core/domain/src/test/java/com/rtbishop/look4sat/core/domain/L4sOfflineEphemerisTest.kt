@@ -54,6 +54,28 @@ class L4sOfflineEphemerisTest {
         assertTrue(b.getShort(338) < 0)
     }
 
+    @Test
+    fun calibratedReferenceIsSerializedInEveryPassWithoutFoldingInRadioCorrection() {
+        val defaults=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(436795000,145850000)
+        val saved=defaults.copy(rxHz=436795250,txHz=145849750)
+        val handset=saved.copy(rxHz=436795370,txHz=145849630)
+        val reference=Eph.calibratedReference(handset,null,null,saved,null,defaults,defaults,false)
+        assertEquals(handset,reference)
+        assertEquals(saved,Eph.calibratedReference(null,null,null,saved,null,defaults,defaults,false))
+        assertNull(Eph.calibratedReference(handset,null,null,saved,null,defaults,defaults,true).txHz)
+        val cfg=Eph.RadioConfig(rxCorrectionHz=30,txCorrectionHz=-40)
+        val first=pass().copy(rxBaseHz=reference.rxHz,txBaseHz=reference.txHz!!,radio=cfg)
+        val second=first.copy(startMs=start+10000,endMs=start+15000)
+        val image=Eph.encode(1,start,start+20000,station,listOf(first,second))
+        val b=ByteBuffer.wrap(image).order(ByteOrder.LITTLE_ENDIAN)
+        for(offset in listOf(256,348)) {
+            assertEquals(reference.rxHz.toInt(),b.getInt(offset+20))
+            assertEquals(reference.txHz!!.toInt(),b.getInt(offset+24))
+            assertEquals(30,b.getInt(offset+72))
+            assertEquals(-40,b.getInt(offset+76))
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectSampleBeyondValidity() {
         Eph.encode(7, start, start + 7000, station, listOf(pass(start + 7000)))

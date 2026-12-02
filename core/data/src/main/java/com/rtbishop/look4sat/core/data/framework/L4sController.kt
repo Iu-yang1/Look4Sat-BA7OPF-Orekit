@@ -327,6 +327,10 @@ class L4sController(
     override suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies): Boolean =
         updateTrackingBases(bases,state.value.nativeProfileGeneration)
 
+    internal suspend fun refreshNativeProfile(): Boolean = withContext(dispatcher) {
+        ok(request(L4sProtocol.PROFILE,byteArrayOf(2)))
+    }
+
     internal suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies,
         expectedGeneration: Long?): Boolean = withContext(dispatcher) {
         if(state.value.capabilities?.satelliteProfiles!=true) return@withContext true

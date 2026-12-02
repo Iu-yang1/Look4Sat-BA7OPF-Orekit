@@ -50,6 +50,28 @@ object L4sOfflineEphemeris {
         val positionAt: (Long) -> OrbitalPos
     )
 
+    /**
+     * Reference frequencies are in the satellite frame, after operator
+     * calibration/transponder offset, BEFORE Doppler and radio IF correction.
+     * RadioConfig keeps the latter separate so firmware applies it exactly once.
+     */
+    fun calibratedReference(
+        handset: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?,
+        calculator: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?,
+        live: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?,
+        saved: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?,
+        displayed: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?,
+        profile: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?,
+        defaults: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies,
+        receiveOnly: Boolean
+    ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies {
+        val reference=handset ?: calculator ?: live ?: saved ?: profile ?: displayed ?: defaults
+        val result=if(receiveOnly) reference.copy(txHz=null) else reference
+        require(result.rxHz in 18000000L..1300000000L &&
+            (result.txHz==null || result.txHz in 18000000L..1300000000L)) {"Calibrated reference outside L4S frequency range"}
+        return result
+    }
+
     fun encode(
         generation: Long,
         createdMs: Long,
