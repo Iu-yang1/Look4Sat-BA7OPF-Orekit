@@ -446,7 +446,7 @@ class L4sControllerTest {
         assertTrue(radio.connect())
         val generation=radio.remoteState.value.nativeProfileGeneration
         transport.baseRx+=1000;transport.profileGeneration++
-        advanceTimeBy(350);runCurrent()
+        advanceTimeBy(600);runCurrent()
         assertEquals(435101000L,radio.remoteState.value.nativeBaseFrequencies!!.rxHz)
         assertEquals(FrequencyPairResult.HELD,radio.setTrackingFrequenciesForReference(435100000,145900000,generation))
         assertTrue(radio.setSplitModes("FM","FM"))

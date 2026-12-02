@@ -159,6 +159,7 @@ class RadioTrackingService(
             pendingControls.incrementAndGet()
             _state.update {it.copy(offlineSyncProgress=0)}
             try {
+                val wasTracking=_state.value.isActive
                 trackingJob?.cancelAndJoin();trackingJob=null
                 _state.update {it.copy(isActive=false,trackingPhase=TrackingPhase.IDLE)}
                 val now=clock.nowMillis()
@@ -188,9 +189,9 @@ class RadioTrackingService(
                     val useHandset=remote.nativeSettingsModified &&
                         (remote.nativeProfileGeneration!=current.remoteRadio?.nativeProfileGeneration || !current.referenceDirty)
                     val bases=(handset.takeIf {useHandset} ?: calibrated ?: nativeBaseOverride
-                        ?: savedBaseFrequencies(transponder) ?: current.nominalRxFrequencyHz?.let {
+                        ?: savedBaseFrequencies(transponder) ?: current.nominalRxFrequencyHz?.takeIf {wasTracking || current.referenceDirty}?.let {
                             com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it,current.nominalTxFrequencyHz)
-                        } ?: handset ?: defaultRx?.let {
+                        } ?: handset.takeIf {remote.nativeProfileValid} ?: defaultRx?.let {
                             com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it,center)
                         }) ?: error("No calibrated satellite reference")
                     val txId=if(bases.txHz==null)0 else modeId(txMode)
@@ -2203,9 +2204,13 @@ class RadioTrackingService(
                             !tx.updateTrackingBasesForReference(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(nominalRx,base),
                                 current.remoteRadio?.nativeProfileGeneration)) {
                             val latest=tx.remoteState?.value
-                            if(latest?.nativeSettingsModified==true) {
-                                nativeBaseOverride=latest.nativeBaseFrequencies;calculatorTuning=null
-                                latest.nativeBaseFrequencies?.let { saved -> _state.update { it.copy(txBaseFrequencyHz=saved.txHz) } }
+                            if(latest?.nativeSettingsModified==true && latest.nativeProfileKey==profileKey(latest,transponder) &&
+                                latest.nativeProfileGeneration!=current.remoteRadio?.nativeProfileGeneration) {
+                                latest.nativeBaseFrequencies?.let { saved ->
+                                    nativeBaseOverride=saved;calculatorTuning=null
+                                    _state.update { it.copy(txBaseFrequencyHz=saved.txHz,nominalTxFrequencyHz=saved.txHz,
+                                        nominalRxFrequencyHz=saved.rxHz,remoteRadio=latest,referenceDirty=false) }
+                                }
                             }
                             tuningRevision.incrementAndGet();tuningWake.trySend(Unit);return@withLock
                         }
