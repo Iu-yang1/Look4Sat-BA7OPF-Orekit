@@ -130,6 +130,7 @@ class RadioTrackingService(
     private var trackingJob: Job? = null
     private var remoteMonitorJob: Job? = null
     @Volatile private var calculatorTuning: CalculatorTuning? = null
+    @Volatile private var reconciledL4sGeneration: Long? = null
     @Volatile private var nativeBaseOverride: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? = null
     @Volatile private var ctcssExplicit = false
     private var manualJob: Job? = null
@@ -366,6 +367,7 @@ class RadioTrackingService(
         rxController = null
         remoteMonitorJob?.cancel()
         remoteMonitorJob = null
+        reconciledL4sGeneration = null
         nativeBaseOverride = null
         calculatorTuning = null
         _state.update { it.copy(nominalRxFrequencyHz=null, nominalTxFrequencyHz=null,
@@ -578,7 +580,14 @@ class RadioTrackingService(
                         }
                         tuningRevision.incrementAndGet();tuningWake.trySend(Unit)
                     }
-                    previousProfileGeneration=remote.nativeProfileGeneration
+                    // Do not acknowledge a local edit that was deferred by an
+                    // in-flight phone edit. A subsequent profile poll reconciles it.
+                    if(!(remote.capabilities?.guardedPair==true && remote.nativeSettingsModified &&
+                        matchingContext && _state.value.trackingPhase!=TrackingPhase.INITIALIZING &&
+                        pendingControls.get()!=0)) {
+                        previousProfileGeneration=remote.nativeProfileGeneration
+                        reconciledL4sGeneration=remote.nativeProfileGeneration
+                    }
                     if(settingsChanged && matchingProfile && pendingControls.get()==0 && _state.value.trackingPhase!=TrackingPhase.INITIALIZING) ctcssExplicit=true
                     if (!remote.connected && manualOwner != RadioTransmitOwner.NONE) {
                         manualEpoch.incrementAndGet()
@@ -1158,6 +1167,11 @@ class RadioTrackingService(
         }
 
     private suspend fun prepareRemotePair(controller: IRadioController) {
+        val guardedController=(controller as? L4sController)?.takeIf {it.remoteState.value.capabilities?.guardedPair==true}
+        val generation=guardedController?.remoteState?.value?.nativeProfileGeneration
+        check(guardedController==null || (generation!=null && generation==reconciledL4sGeneration)) {
+            "Radio reference changed; retry after synchronization"
+        }
         val current = _state.value
         check(current.isActive && current.trackingPhase == TrackingPhase.READY) { "Start satellite tracking first" }
         val pass = checkNotNull(current.currentPass)
@@ -1172,9 +1186,13 @@ class RadioTrackingService(
         val calculated = calculatorTuning?.frequencies(transponder, position, offset)
         val tx = calculated?.txHz ?: position.getUplinkFreq(base)
         val rx = calculated?.rxHz ?: position.getDownlinkFreq(nominalRx)
-        check(controller.updateTrackingBases(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
-            calculated?.nominalRxHz ?: nominalRx,calculated?.nominalTxHz ?: base))) { "Radio base settings changed; retry after synchronization" }
-        check(controller.setTrackingFrequencies(rx, tx) == FrequencyPairResult.APPLIED) {
+        val bases=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
+            calculated?.nominalRxHz ?: nominalRx,calculated?.nominalTxHz ?: base)
+        check(if(guardedController!=null)guardedController.updateTrackingBases(bases,generation)
+            else controller.updateTrackingBases(bases)) { "Radio base settings changed; retry after synchronization" }
+        val pairResult=if(guardedController!=null)guardedController.setTrackingFrequencies(rx,tx,generation)
+            else controller.setTrackingFrequencies(rx,tx)
+        check(pairResult == FrequencyPairResult.APPLIED) {
             controller.remoteState?.value?.error ?: "RX/TX pair was not applied before TX"
         }
         _state.update { it.copy(targetTxFrequencyHz = trackingTarget(controller,tx,false), targetRxFrequencyHz = trackingTarget(controller,rx,true)) }
@@ -2004,6 +2022,10 @@ class RadioTrackingService(
                         lastFt4Slot != window.nextSlotUtcMillis && pendingControls.get() == 0 &&
                         window != ft4TransmitWindow.get())
                     if (!hasTransmitClaim && mayTune) refreshCatTransmitState()
+                    val guardedController=(txController as? L4sController)?.takeIf {it.remoteState.value.capabilities?.guardedPair==true}
+                    val cycleProfileGeneration=guardedController?.remoteState?.value?.nativeProfileGeneration
+                    if(guardedController!=null && (cycleProfileGeneration==null || cycleProfileGeneration!=reconciledL4sGeneration))
+                        return@withLock
                     val current = _state.value
                     if (!current.isActive) return@withLock
                     val pass = current.currentPass ?: return@withLock
@@ -2165,15 +2187,22 @@ class RadioTrackingService(
                         (window == null || window != ft4TransmitWindow.get()) &&
                         !frozen && dialFollowState.activeLeg == null) {
                         lastFt4Slot = window?.nextSlotUtcMillis
-                        if(nominalRx!=null && tx?.remoteState?.value?.capabilities?.satelliteProfiles==true &&
-                            !tx.updateTrackingBases(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(nominalRx,base))) {
-                            val latest=tx.remoteState?.value
-                            if(latest?.nativeSettingsModified==true) {
-                                nativeBaseOverride=latest.nativeBaseFrequencies;calculatorTuning=null
-                                latest.nativeBaseFrequencies?.let { saved -> _state.update { it.copy(txBaseFrequencyHz=saved.txHz) } }
+                        if(nominalRx!=null && tx?.remoteState?.value?.capabilities?.satelliteProfiles==true) {
+                            val bases=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(nominalRx,base)
+                            val updated=if(guardedController!=null) guardedController.updateTrackingBases(bases,cycleProfileGeneration)
+                                else tx.updateTrackingBases(bases)
+                            if(!updated) {
+                                if(guardedController==null) {
+                                    val latest=tx.remoteState?.value
+                                    if(latest?.nativeSettingsModified==true) {
+                                        nativeBaseOverride=latest.nativeBaseFrequencies;calculatorTuning=null
+                                        latest.nativeBaseFrequencies?.let { saved -> _state.update { it.copy(txBaseFrequencyHz=saved.txHz) } }
+                                    }
+                                }
+                                tuningRevision.incrementAndGet();return@withLock
                             }
-                            tuningRevision.incrementAndGet();return@withLock
                         }
+                        if(cycleRevision!=tuningRevision.get())return@withLock
                         val txWriteAllowed = current.pttState == PttState.OFF
                         var wroteTx = false
                         if (presetSingle && tx?.isConnected == true) {
@@ -2187,13 +2216,16 @@ class RadioTrackingService(
                             else if (tx.supportsAtomicPair) "Yaesu CAT frequency pair not applied; see yaesu diagnostics"
                             else "Preset RX/TX VFO could not be identified or tuned; check the radio preset")
                         } else if (split && tx?.supportsAtomicPair == true && desiredRx != null) {
-                            when (tx.setTrackingFrequencies(desiredRx, desiredTx)) {
+                            val pairResult=if(guardedController!=null)
+                                guardedController.setTrackingFrequencies(desiredRx,desiredTx,cycleProfileGeneration)
+                            else tx.setTrackingFrequencies(desiredRx,desiredTx)
+                            when (pairResult) {
                                 FrequencyPairResult.APPLIED -> {
                                     observedTx = tx.remoteState?.value?.txFrequencyHz
                                     observedRx = tx.remoteState?.value?.rxFrequencyHz
                                     lastSetTx = observedTx; lastSetRx = observedRx
                                 }
-                                FrequencyPairResult.HELD -> Unit
+                                FrequencyPairResult.HELD -> if(guardedController!=null)return@withLock else Unit
                                 else -> failTrackingCommand("Atomic RX/TX frequency pair was not applied")
                             }
                         } else {

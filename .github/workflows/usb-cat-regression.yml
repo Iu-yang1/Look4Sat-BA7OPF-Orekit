@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat
-          ref: 4f32a8bf1f710eb6961c78185e226ebb6085e6b6
+          ref: 23e5ff71e454b4ba3074bbd6276d1ea57d5cfd7b
           path: l4s-firmware
       - name: Build production C simulator
         working-directory: l4s-firmware

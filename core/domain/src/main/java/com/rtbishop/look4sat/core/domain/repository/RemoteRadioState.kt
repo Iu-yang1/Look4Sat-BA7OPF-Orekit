@@ -28,7 +28,8 @@ data class RemoteRadioCapabilities(
     val handsetMacros: Boolean = false,
     val passClock: Boolean = false,
     val handsetMacroSlots: Int = 8,
-    val offlineEphemeris: Boolean = false
+    val offlineEphemeris: Boolean = false,
+    val guardedPair: Boolean = false
 )
 
 data class RadioTrackingDisplay(val satelliteName: String, val azimuthDegrees: Double, val elevationDegrees: Double,

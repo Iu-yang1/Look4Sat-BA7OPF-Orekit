@@ -52,6 +52,7 @@ class L4sController(
     private var requestedPair: com.rtbishop.look4sat.core.domain.repository.AppliedRadioFrequencies?=null
     private var toneTenths=0
     private var heartbeat: Job?=null
+    @Volatile private var referenceRefreshPending=false
 
     override suspend fun connect(): Boolean = withContext(dispatcher) {
         if(isConnected) return@withContext true
@@ -64,7 +65,7 @@ class L4sController(
             return@withContext false
         }
         try {
-            decoder=L4sProtocol.Decoder();sequence=0;revision=0;armed=false;requestedPair=null
+            decoder=L4sProtocol.Decoder();sequence=0;revision=0;armed=false;requestedPair=null;referenceRefreshPending=false
             session=newSession() and 0xffffffffL
             require(session!=0L)
             val hello=request(L4sProtocol.HELLO, wireSession=0) ?: return@withContext failedConnect()
@@ -86,15 +87,22 @@ class L4sController(
                 try {
                     var polls=0
                     while(isConnected) {
-                        delay(400)
-                        if(!ok(request(L4sProtocol.KEEPALIVE))) {
+                        delay(if(caps.guardedPair && state.value.txSource==0) 200L else 400L)
+                        val heartbeatReply=request(L4sProtocol.KEEPALIVE,if(caps.guardedPair) byteArrayOf(1) else byteArrayOf())
+                        if(!ok(heartbeatReply)) {
                             isConnected=false
                             state.update { it.copy(connected=false,error=it.error ?: "L4S heartbeat lost; reconnect") }
                             transport.disconnect()
                         }
                         // At most one optional read between heartbeats. A busy
                         // flash/menu reply must not delay the next keepalive.
-                        if(isConnected && state.value.txSource==0) when(++polls%5) {
+                        if(isConnected && referenceRefreshPending && state.value.txSource==0) {
+                            request(L4sProtocol.PROFILE,byteArrayOf(2))
+                            continue
+                        }
+                        val poll=++polls
+                        if(isConnected && state.value.txSource==0 && (!caps.guardedPair || poll%2==0))
+                            when((if(caps.guardedPair)poll/2 else poll)%5) {
                             1 -> if(caps.nativeSettings) {
                                 if(caps.satelliteProfiles) request(L4sProtocol.PROFILE,byteArrayOf(2)) else request(L4sProtocol.SETTINGS)
                             }
@@ -231,10 +239,21 @@ class L4sController(
                             state.update {it.copy(profileStore=store)}
                             return@withLock response
                         }
+                        val guarded=state.value.capabilities?.guardedPair==true
+                        val snapshotReply=if(command==L4sProtocol.KEEPALIVE && guarded && response.result==0) {
+                            if(response.data.size!=28) {
+                                state.update {it.copy(error="Malformed guarded heartbeat",transmitStateKnown=false)}
+                                return@withLock null
+                            }
+                            if(L4sProtocol.u32(response.data,24)!=state.value.nativeProfileGeneration) {
+                                referenceRefreshPending=true;armed=false;requestedPair=null;rawTargets=null
+                            }
+                            response.copy(data=response.data.copyOfRange(0,24))
+                        } else response
                         val snapshot=when(command) {
-                            L4sProtocol.PROFILE->L4sProtocol.profileSnapshot(response,state.value)
-                            L4sProtocol.SETTINGS->L4sProtocol.settingsSnapshot(response,state.value)
-                            else->L4sProtocol.snapshot(response,state.value)
+                            L4sProtocol.PROFILE->L4sProtocol.profileSnapshot(snapshotReply,state.value)
+                            L4sProtocol.SETTINGS->L4sProtocol.settingsSnapshot(snapshotReply,state.value)
+                            else->L4sProtocol.snapshot(snapshotReply,state.value)
                         }
                         if(snapshot==null) { state.update { old -> old.copy(error="Malformed L4S state reply",transmitStateKnown=false) };return@withLock null }
                         if(snapshot.nativeProfileGeneration!=state.value.nativeProfileGeneration) {armed=false;requestedPair=null;rawTargets=null}
@@ -243,8 +262,14 @@ class L4sController(
                             isConnected=false;armed=false;requestedPair=null
                             state.value=snapshot.copy(connected=false,error=L4sProtocol.error(3))
                         } else state.value=snapshot
+                        if(guarded && command==L4sProtocol.PROFILE && response.result==0) referenceRefreshPending=false
+                        if(guarded && command in setOf(L4sProtocol.PAIR,L4sProtocol.PROFILE) && response.result==9) {
+                            referenceRefreshPending=true;armed=false;requestedPair=null;rawTargets=null
+                        }
                     }
-                    if(response.result>1) state.update { old -> old.copy(error=L4sProtocol.error(response.result)) }
+                    if(response.result>1 && !(state.value.capabilities?.guardedPair==true &&
+                        command in setOf(L4sProtocol.PAIR,L4sProtocol.PROFILE) && response.result==9))
+                        state.update { old -> old.copy(error=L4sProtocol.error(response.result)) }
                     return@withLock response
                 }
             }
@@ -299,8 +324,14 @@ class L4sController(
         if(result) {armed=false;requestedPair=null;rawTargets=null}
         result
     }
-    override suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies): Boolean = withContext(dispatcher) {
+    override suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies): Boolean =
+        updateTrackingBases(bases,state.value.nativeProfileGeneration)
+
+    internal suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies,
+        expectedGeneration: Long?): Boolean = withContext(dispatcher) {
         if(state.value.capabilities?.satelliteProfiles!=true) return@withContext true
+        if(state.value.capabilities?.guardedPair==true &&
+            (referenceRefreshPending || expectedGeneration==null || state.value.nativeProfileGeneration!=expectedGeneration)) return@withContext false
         if(state.value.capabilities?.transactionalProfileStore==true && state.value.profileStore?.correctionStepHz!=correctionStepHz()) {
             val config=ByteArray(3);config[0]=7;L4sProtocol.put16(config,1,correctionStepHz().coerceIn(10,1000).toInt()/10*10)
             if(!ok(request(L4sProtocol.PROFILE_STORE,config)))return@withContext false
@@ -310,7 +341,7 @@ class L4sController(
         val data=ByteArray(15);data[0]=1
         L4sProtocol.put32(data,1,bases.rxHz);L4sProtocol.put32(data,5,bases.txHz ?: 0)
         L4sProtocol.put16(data,9,step.toInt())
-        L4sProtocol.put32(data,11,state.value.nativeProfileGeneration ?: 0)
+        L4sProtocol.put32(data,11,expectedGeneration ?: state.value.nativeProfileGeneration ?: 0)
         val reply=request(L4sProtocol.PROFILE,data)
         if(reply?.result==9) request(L4sProtocol.PROFILE,byteArrayOf(2))
         if(ok(reply)) {armed=false;requestedPair=null}
@@ -343,7 +374,10 @@ class L4sController(
         it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.offlineEphemerisStatus?.busy==true || it.cwState in setOf(
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING) }
-    override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult = withContext(dispatcher) {
+    override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult =
+        setTrackingFrequencies(rxHz,txHz,state.value.nativeProfileGeneration)
+
+    internal suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?, expectedGeneration: Long?): FrequencyPairResult = withContext(dispatcher) {
         if(!isConnected) return@withContext FrequencyPairResult.FAILED
         if(!state.value.transmitStateKnown || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true || state.value.offlineEphemerisStatus?.busy==true)return@withContext FrequencyPairResult.HELD
         if(state.value.txSource!=0 || state.value.cwState in setOf(
@@ -352,6 +386,9 @@ class L4sController(
             return@withContext FrequencyPairResult.HELD
         }
         val settings=state.value
+        val guarded=settings.capabilities?.guardedPair==true
+        if(guarded && (referenceRefreshPending || expectedGeneration==null ||
+            settings.nativeProfileGeneration!=expectedGeneration))return@withContext FrequencyPairResult.HELD
         val pair=com.rtbishop.look4sat.core.domain.repository.AppliedRadioFrequencies(
             com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(rxHz,settings.nativeRxCorrectionHz,tuningStepHz()),
             txHz?.let { com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(it,settings.nativeTxCorrectionHz,tuningStepHz()) })
@@ -363,7 +400,8 @@ class L4sController(
         }
         revision=(maxOf(revision,current.appliedRevision,current.pendingRevision)+1) and 0xffffffffL
         if(revision==0L) revision=1
-        val data=ByteArray(13)
+        val data=ByteArray(if(guarded)17 else 13)
+        if(guarded)L4sProtocol.put32(data,13,checkNotNull(expectedGeneration))
         L4sProtocol.put32(data,0,pair.rxHz);L4sProtocol.put32(data,4,pair.txHz ?: 0)
         data[8]=if(pair.txHz!=null) 1 else 0;L4sProtocol.put32(data,9,revision)
         val reply=request(L4sProtocol.PAIR,data)
@@ -374,7 +412,11 @@ class L4sController(
                     verified.txFrequencyHz!=pair.txHz || verified.txEnabled!=(pair.txHz!=null)) return@withContext FrequencyPairResult.FAILED
                 requestedPair=pair;armed=true;FrequencyPairResult.APPLIED
             }
-            4 -> if (state.value.txSource!=0) FrequencyPairResult.HELD else FrequencyPairResult.FAILED
+            4 -> if (guarded || state.value.txSource!=0) FrequencyPairResult.HELD else FrequencyPairResult.FAILED
+            9 -> if(guarded) {
+                request(L4sProtocol.PROFILE,byteArrayOf(2))
+                FrequencyPairResult.HELD
+            } else FrequencyPairResult.FAILED
             else -> FrequencyPairResult.FAILED
         }
     }

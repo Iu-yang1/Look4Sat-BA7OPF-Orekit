@@ -15,6 +15,35 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class L4sControllerTest {
+    @Test fun guardedPairRejectsInFlightHandsetEditAndRefreshesReference()=runTest {
+        val transport=ScriptedL4sTransport(profiles=true,guarded=true).also {it.readChunkSize=1024}
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler),tuningStepHz={10})
+        assertTrue(radio.connect())
+        assertTrue(radio.remoteState.value.capabilities!!.guardedPair)
+        val gen=radio.remoteState.value.nativeProfileGeneration
+        assertEquals(FrequencyPairResult.APPLIED,radio.setTrackingFrequencies(435100000,145900000,gen))
+        transport.handsetEditBeforePair=true
+        assertEquals(FrequencyPairResult.HELD,radio.setTrackingFrequencies(435101000,145900000,gen))
+        assertEquals(435100100L,radio.remoteState.value.nativeBaseFrequencies!!.rxHz)
+        assertEquals(435099500L,radio.remoteState.value.rxFrequencyHz)
+        assertFalse(radio.updateTrackingBases(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(435100000,145900000),gen))
+        val fresh=radio.remoteState.value.nativeProfileGeneration
+        assertEquals(FrequencyPairResult.APPLIED,radio.setTrackingFrequencies(435100100,145900000,fresh))
+        assertEquals(fresh,L4sProtocol.u32(transport.requests.last {L4sProtocol.u16(it,0)==L4sProtocol.PAIR},25))
+        radio.disconnect()
+    }
+
+    @Test fun guardedHeartbeatFetchesHandsetEditWithinOnePoll()=runTest {
+        val transport=ScriptedL4sTransport(profiles=true,guarded=true).also {it.readChunkSize=1024}
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler))
+        assertTrue(radio.connect())
+        transport.handsetDial()
+        advanceTimeBy(250);runCurrent()
+        assertEquals(435100100L,radio.remoteState.value.nativeBaseFrequencies!!.rxHz)
+        assertTrue(transport.requests.any {L4sProtocol.u16(it,0)==L4sProtocol.KEEPALIVE && it.size==13})
+        radio.disconnect()
+    }
+
     @Test fun everyNewSessionSynchronizesUtcAndLegacySkipsClock()=runTest {
         val transport=ScriptedL4sTransport(offline=true)
         var utc=1796000000000L
@@ -475,7 +504,8 @@ private class ScriptedL4sTransport(
     private val acceptPairOnly:Boolean=false,
     private var dropFirstCwReply:Boolean=false,
     private val extensions:Boolean=false,
-    private val offline:Boolean=false
+    private val offline:Boolean=false,
+    private val guarded:Boolean=false
 ):RadioTransport {
     var nextReadDelay=0L
     var readChunkSize=3
@@ -485,6 +515,9 @@ private class ScriptedL4sTransport(
     var menuOpen=false
     var profileGeneration=1L
     var baseRx=435100000L
+    var handsetEditBeforePair=false
+    var nativeModified=false
+    fun handsetDial() { baseRx+=100;profileGeneration=(profileGeneration+1) and 0xffffffffL;pairReady=false;nativeModified=true }
     private var baseTx=145900000L
     private var step=250
     private var profileKey=com.rtbishop.look4sat.core.domain.repository.radioContextKey("test-transponder")
@@ -529,7 +562,7 @@ private class ScriptedL4sTransport(
             data=ByteArray(42)
             "L4S1".toByteArray().copyInto(data);data[4]=3
             val bits=if(profiles)463 else if(nativeSettings)207 else if(displayContext)79 else 15
-            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0)).toLong());L4sProtocol.put16(data,9,10)
+            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0) or (if(guarded)131072 else 0)).toLong());L4sProtocol.put16(data,9,10)
             data[11]=92;data[12]=10;data[13]=45;L4sProtocol.put16(data,14,1500)
             L4sProtocol.put32(data,16,18000000);L4sProtocol.put32(data,20,1300000000)
             "mock-v1".toByteArray().copyInto(data,24);data[40]=15;data[41]=9
@@ -549,22 +582,27 @@ private class ScriptedL4sTransport(
                     rxMode=L4sProtocol.effectiveRxMode(p[12].toInt(),txMode)
                     modeReady=true
                 }
-                L4sProtocol.PAIR -> if(acceptPairOnly) result=L4sProtocol.ACCEPTED
-                else if(!ignorePair) {
-                    rx=L4sProtocol.u32(p,12);tx=L4sProtocol.u32(p,16);revision=L4sProtocol.u32(p,21);pairReady=true
+                L4sProtocol.PAIR -> {
+                    if(handsetEditBeforePair){handsetEditBeforePair=false;handsetDial()}
+                    if(guarded && (p.size!=29 || L4sProtocol.u32(p,25)!=profileGeneration))result=9
+                    else if(acceptPairOnly) result=L4sProtocol.ACCEPTED
+                    else if(!ignorePair) {
+                        rx=L4sProtocol.u32(p,12);tx=L4sProtocol.u32(p,16);revision=L4sProtocol.u32(p,21);pairReady=true
+                    }
                 }
                 L4sProtocol.PTT -> if(pairReady && modeReady) txState=1 else result=10
                 L4sProtocol.CW -> if(pairReady && modeReady) { txState=2;cwState=1;cwStarts++;result=1 } else result=10
                 L4sProtocol.STOP -> { txState=0;cwState=4;pairReady=false }
             }
-            data=ByteArray(if(command==L4sProtocol.PROFILE && result==0)79 else if(command==L4sProtocol.SETTINGS)55 else 24)
+            data=ByteArray(if(command==L4sProtocol.PROFILE && result==0)79 else if(command==L4sProtocol.SETTINGS)55 else if(guarded && command==L4sProtocol.KEEPALIVE && result==0)28 else 24)
+            if(data.size==28)L4sProtocol.put32(data,24,profileGeneration)
             L4sProtocol.put32(data,0,rx);L4sProtocol.put32(data,4,tx);L4sProtocol.put32(data,8,revision)
             data[16]=rxMode.toByte();data[17]=txMode.toByte();data[18]=if(tx!=0L)1 else 0
             data[19]=txState.toByte();data[20]=cwState.toByte()
             if(data.size>=55) {
                 data[24]=0;data[25]=3;data[26]=25;data[27]=60;data[28]=4;data[29]=1;data[30]=0;data[31]=4
                 L4sProtocol.put16(data,32,if(txMode==0)670 else 0);L4sProtocol.put16(data,36,744)
-                data[38]=(16 or if(menuOpen)1 else 0).toByte()
+                data[38]=(16 or (if(menuOpen)1 else 0) or (if(nativeModified)8 else 0)).toByte()
                 profileKey.chunked(2)
                     .map {it.toInt(16).toByte()}.toByteArray().copyInto(data,39)
             }
