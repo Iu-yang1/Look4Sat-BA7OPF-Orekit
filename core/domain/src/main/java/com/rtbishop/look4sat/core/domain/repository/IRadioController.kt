@@ -45,6 +45,9 @@ interface IRadioController {
     suspend fun selectSatelliteProfile(name: String, transponderUuid: String): Boolean =
         prepareTrackingContext(radioContextKey(transponderUuid))
     suspend fun updateTrackingBases(bases: RadioBaseFrequencies): Boolean = true
+    suspend fun refreshNativeProfile(): RemoteRadioState? = remoteState?.value
+    suspend fun updateTrackingBasesForReference(bases: RadioBaseFrequencies, generation: Long?): Boolean = updateTrackingBases(bases)
+    suspend fun setTrackingFrequenciesForReference(rxHz: Long, txHz: Long?, generation: Long?): FrequencyPairResult = setTrackingFrequencies(rxHz, txHz)
     suspend fun profileStoreCommand(data:ByteArray):ByteArray?=null
     suspend fun setNativeCwOptions(options: NativeCwOptions): Boolean = false
     suspend fun handsetMacroCommand(data: ByteArray): ByteArray? = null

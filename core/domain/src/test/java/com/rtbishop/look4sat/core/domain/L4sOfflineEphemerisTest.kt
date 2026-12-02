@@ -43,6 +43,24 @@ class L4sOfflineEphemerisTest {
     }
 
     @Test
+    fun eachPassCarriesCalibratedReferenceAndSeparateCorrections() {
+        val calibrated=pass().copy(rxBaseHz=436797340,txBaseHz=145849180,
+            radio=Eph.RadioConfig(rxCorrectionHz=-120,txCorrectionHz=70))
+        val bytes=Eph.encode(7,start,start+20000,station,listOf(calibrated,
+            calibrated.copy(startMs=start+10000,endMs=start+15000)))
+        val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        for(header in listOf(256,348)) {
+            assertEquals(436797340,b.getInt(header+20))
+            assertEquals(145849180,b.getInt(header+24))
+            assertEquals(-120,b.getInt(header+72))
+            assertEquals(70,b.getInt(header+76))
+        }
+        val rxOnly=Eph.encode(8,start,start+10000,station,listOf(calibrated.copy(txBaseHz=0,
+            radio=calibrated.radio.copy(txCorrectionHz=0))))
+        assertEquals(0,ByteBuffer.wrap(rxOnly).order(ByteOrder.LITTLE_ENDIAN).getInt(256+24))
+    }
+
+    @Test
     fun offsetEncodingAndEndpointCoverage() {
         val bytes = Eph.encode(7, start, start + 15000, station, listOf(pass(start + 7000)),
             encoding = Eph.OFFSETS)

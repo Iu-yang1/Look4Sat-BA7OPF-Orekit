@@ -143,11 +143,8 @@ class RadioTrackingService(
         val radio=txController ?: return
         val transponder=_state.value.selectedTransponder ?: return
         if(transponder.catnum!=pass.catNum || radio.remoteState?.value?.capabilities?.offlineEphemeris!=true) return
-        val rx=_state.value.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?: transponder.downlinkLow ?: return
-        val tx=_state.value.nominalTxFrequencyHz ?: nativeBaseOverride?.txHz ?: transponder.uplinkLow ?: 0L
-        val key=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
-            .chunked(2).map {it.toInt(16).toByte()}.toByteArray()
-        val remote=radio.remoteState?.value ?: return
+        val keyString=com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)
+        val key=keyString.chunked(2).map {it.toInt(16).toByte()}.toByteArray()
         val txMode=controlUplinkMode(transponder)
         val rxMode=controlDownlinkMode(transponder,txMode)
         fun modeId(value:String?):Int?=when(value) {
@@ -157,18 +154,6 @@ class RadioTrackingService(
             "CW" -> 3
             else -> null
         }
-        val txId=if(tx==0L)0 else modeId(txMode)
-        val rxId=modeId(rxMode)
-        if(rxId==null || txId !in listOf(0,3)) {
-            failTrackingCommand("Offline mode is not supported by the handset")
-            return
-        }
-        val radioConfig=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
-            rxMode=rxId,txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
-            stepHz=com.rtbishop.look4sat.core.domain.repository.normalizeL4sStep(settingsRepo.radioControlSettings.value.l4sDopplerStepHz).toInt(),
-            txToneTenths=if(txId==0)kotlin.math.round((_state.value.ctcssTone ?: 0.0)*10).toInt() else 0,
-            rxToneTenths=if(rxId==0)kotlin.math.round((remote.rxCtcssHz ?: 0.0)*10).toInt() else 0,
-            rxCorrectionHz=remote.nativeRxCorrectionHz.toInt(),txCorrectionHz=remote.nativeTxCorrectionHz.toInt())
         val name=pass.name.take(16).map {if(it in ' '..'~')it else '?'}.joinToString("")
         offlineSyncJob=appScope.launch {
             pendingControls.incrementAndGet()
@@ -178,6 +163,50 @@ class RadioTrackingService(
                 _state.update {it.copy(isActive=false,trackingPhase=TrackingPhase.IDLE)}
                 val now=clock.nowMillis()
                 val session=satelliteRepo.orbit.openSession(pass.orbitalObject)
+                val (bases,radioConfig)=transmitMutex.withLock {
+                    check(txController===radio && radio.isConnected && !hasTransmitClaim)
+                    val current=_state.value
+                    check(current.selectedTransponder?.uuid==transponder.uuid)
+                    var remote=checkNotNull(radio.refreshNativeProfile()) {"Cannot read the handset reference"}
+                    if(remote.nativeProfileKey!=keyString) {
+                        check(radio.selectSatelliteProfile(pass.name,transponder.uuid)) {"Cannot select the offline profile"}
+                        remote=checkNotNull(radio.refreshNativeProfile()) {"Cannot read the selected profile"}
+                    }
+                    check(remote.nativeProfileKey==keyString && !remote.nativeMenuOpen && remote.txSource==0 &&
+                        remote.profileStore?.busy!=true) {"Handset profile is not ready"}
+                    val offset=if(DopplerFrequencyCalculator.isLinearTransponder(transponder))
+                        DopplerFrequencyCalculator.parseOffsetHz(settingsRepo.getSatelliteOffset(pass.catNum)) else 0L
+                    val calibrated=calculatorTuning?.frequencies(transponder,session.position(observer,now),offset)?.let {
+                        com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it.nominalRxHz,it.nominalTxHz)
+                    }
+                    val center=transponder.uplinkCenterFrequency()
+                    val defaultRx=(center?.let {TransponderMapper.mapUplinkToDownlink(it,transponder)}
+                        ?: transponder.downlinkLow)?.plus(offset)
+                    // Resolve one coherent satellite-domain reference. Native radio corrections
+                    // remain separate in L4E2, so the handset applies each correction exactly once.
+                    val handset=remote.nativeBaseFrequencies
+                    val useHandset=remote.nativeSettingsModified &&
+                        (remote.nativeProfileGeneration!=current.remoteRadio?.nativeProfileGeneration || !current.referenceDirty)
+                    val bases=(handset.takeIf {useHandset} ?: calibrated ?: nativeBaseOverride
+                        ?: savedBaseFrequencies(transponder) ?: current.nominalRxFrequencyHz?.let {
+                            com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it,current.nominalTxFrequencyHz)
+                        } ?: handset ?: defaultRx?.let {
+                            com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(it,center)
+                        }) ?: error("No calibrated satellite reference")
+                    val txId=if(bases.txHz==null)0 else modeId(txMode)
+                    val rxId=modeId(rxMode)
+                    check(rxId!=null && txId in listOf(0,3)) {"Offline mode is not supported by the handset"}
+                    val config=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
+                        rxMode=rxId,txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
+                        stepHz=com.rtbishop.look4sat.core.domain.repository.normalizeL4sStep(settingsRepo.radioControlSettings.value.l4sDopplerStepHz).toInt(),
+                        txToneTenths=if(txId==0 && bases.txHz!=null)kotlin.math.round((current.ctcssTone ?: 0.0)*10).toInt() else 0,
+                        rxToneTenths=if(rxId==0)kotlin.math.round((remote.rxCtcssHz ?: 0.0)*10).toInt() else 0,
+                        rxCorrectionHz=remote.nativeRxCorrectionHz.toInt(),
+                        txCorrectionHz=if(bases.txHz!=null)remote.nativeTxCorrectionHz.toInt() else 0)
+                    bases to config
+                }
+                val rx=bases.rxHz
+                val tx=bases.txHz ?: 0L
                 val imageFactory: suspend (Long)->ByteArray = {generation ->
                     withContext(kotlinx.coroutines.Dispatchers.Default) {
                         val eph=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris
@@ -543,10 +572,21 @@ class RadioTrackingService(
                 var previousSettingsSequence: Int? = null
                 var previousProfileGeneration: Long? = null
                 var previousRemoteError: String? = null
+                var previousMenuOpen=false
                 remoteFlow.collect { remote ->
                     val settingsChanged=remote.settingsSequence!=null && remote.settingsSequence!=previousSettingsSequence
                     val matchingContext=_state.value.selectedTransponder?.let { profileKey(remote,it) }==remote.nativeProfileKey
                     val matchingProfile=remote.nativeProfileValid && matchingContext
+                    val generationChanged=remote.nativeProfileGeneration!=previousProfileGeneration
+                    val adoptReference=generationChanged && remote.nativeSettingsModified && matchingContext &&
+                        (previousProfileGeneration!=null || _state.value.selectedTransponder?.let { savedBaseFrequencies(it) }==null) &&
+                        pendingControls.get()==0 && _state.value.trackingPhase!=TrackingPhase.INITIALIZING
+                    val adoptedBases=if(adoptReference) remote.nativeBaseFrequencies else null
+                    if(adoptedBases!=null && (adoptedBases.rxHz!=_state.value.nominalRxFrequencyHz ||
+                        adoptedBases.txHz!=_state.value.nominalTxFrequencyHz)) {
+                        nativeBaseOverride=adoptedBases;calculatorTuning=null
+                    }
+                    if(adoptReference) tuningRevision.incrementAndGet()
                     _state.update { current -> current.copy(
                         remoteRadio = remote,
                         txConnected = remote.connected, rxConnected = remote.connected,
@@ -561,24 +601,19 @@ class RadioTrackingService(
                         isActive = current.isActive && remote.connected,
                         trackingPhase = if (!remote.connected && current.isActive) TrackingPhase.ERROR else current.trackingPhase,
                         errorMessage = remote.error ?: current.errorMessage.takeUnless { previousRemoteError != null && it == previousRemoteError }
-                    ) }
+                    ).let { updated -> if(adoptedBases!=null) updated.copy(txBaseFrequencyHz=adoptedBases.txHz,
+                        nominalRxFrequencyHz=adoptedBases.rxHz,nominalTxFrequencyHz=adoptedBases.txHz,
+                        calculatorLinked=calculatorTuning!=null,referenceDirty=false) else updated } }
                     previousRemoteError = remote.error
                     if (previousTxSource!=0 && remote.txSource==0 && remote.connected) tuningWake.trySend(Unit)
                     previousTxSource=remote.txSource
                     previousSettingsSequence=remote.settingsSequence
-                    if(remote.nativeProfileGeneration!=previousProfileGeneration && remote.nativeSettingsModified && matchingContext &&
-                        (previousProfileGeneration!=null || _state.value.selectedTransponder?.let { savedBaseFrequencies(it) }==null) &&
-                        pendingControls.get()==0 && _state.value.trackingPhase!=TrackingPhase.INITIALIZING) {
-                        remote.nativeBaseFrequencies?.takeIf { bases ->
-                            bases.rxHz!=_state.value.nominalRxFrequencyHz || bases.txHz!=_state.value.nominalTxFrequencyHz
-                        }?.let { bases ->
-                            nativeBaseOverride=bases;calculatorTuning=null
-                            _state.update { it.copy(txBaseFrequencyHz=bases.txHz,
-                                nominalRxFrequencyHz=bases.rxHz,nominalTxFrequencyHz=bases.txHz,calculatorLinked=false,referenceDirty=false) }
-                        }
-                        tuningRevision.incrementAndGet();tuningWake.trySend(Unit)
-                    }
-                    previousProfileGeneration=remote.nativeProfileGeneration
+                    if(adoptReference || (previousMenuOpen && !remote.nativeMenuOpen)) tuningWake.trySend(Unit)
+                    previousMenuOpen=remote.nativeMenuOpen
+                    // Do not consume a handset revision while an Android edit owns the transaction.
+                    if(adoptReference || !remote.nativeSettingsModified || !matchingContext ||
+                        (pendingControls.get()==0 && _state.value.trackingPhase!=TrackingPhase.INITIALIZING))
+                        previousProfileGeneration=remote.nativeProfileGeneration
                     if(settingsChanged && matchingProfile && pendingControls.get()==0 && _state.value.trackingPhase!=TrackingPhase.INITIALIZING) ctcssExplicit=true
                     if (!remote.connected && manualOwner != RadioTransmitOwner.NONE) {
                         manualEpoch.incrementAndGet()
@@ -2000,9 +2035,8 @@ class RadioTrackingService(
             try {
                 withContext(budget ?: kotlin.coroutines.EmptyCoroutineContext) {
                 transmitMutex.withLock {
-                    val mayTune = budget == null || (budget.remainingMillis() >= 450L &&
-                        lastFt4Slot != window.nextSlotUtcMillis && pendingControls.get() == 0 &&
-                        window != ft4TransmitWindow.get())
+                    val mayTune = pendingControls.get()==0 && (budget == null || (budget.remainingMillis() >= 450L &&
+                        lastFt4Slot != window.nextSlotUtcMillis && window != ft4TransmitWindow.get()))
                     if (!hasTransmitClaim && mayTune) refreshCatTransmitState()
                     val current = _state.value
                     if (!current.isActive) return@withLock
@@ -2149,7 +2183,7 @@ class RadioTrackingService(
                         dialFollowState = DialFollowState()
                     }
                     // A synchronous UI intent can invalidate this snapshot while a read suspends.
-                    if (cycleRevision != tuningRevision.get() || !_state.value.isActive) return@withLock
+                    if (cycleRevision != tuningRevision.get() || !_state.value.isActive || pendingControls.get()!=0) return@withLock
                     val nominalRx = calculated?.nominalRxHz ?: nativeBaseOverride?.rxHz ?: (transponder.uplinkCenterFrequency()?.let { TransponderMapper.mapUplinkToDownlink(it, transponder) }
                         ?: transponder.downlinkLow)?.plus(offset)
                     val tunePosition = if (window != null && mayTune && !frozen) {
@@ -2166,14 +2200,16 @@ class RadioTrackingService(
                         !frozen && dialFollowState.activeLeg == null) {
                         lastFt4Slot = window?.nextSlotUtcMillis
                         if(nominalRx!=null && tx?.remoteState?.value?.capabilities?.satelliteProfiles==true &&
-                            !tx.updateTrackingBases(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(nominalRx,base))) {
+                            !tx.updateTrackingBasesForReference(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(nominalRx,base),
+                                current.remoteRadio?.nativeProfileGeneration)) {
                             val latest=tx.remoteState?.value
                             if(latest?.nativeSettingsModified==true) {
                                 nativeBaseOverride=latest.nativeBaseFrequencies;calculatorTuning=null
                                 latest.nativeBaseFrequencies?.let { saved -> _state.update { it.copy(txBaseFrequencyHz=saved.txHz) } }
                             }
-                            tuningRevision.incrementAndGet();return@withLock
+                            tuningRevision.incrementAndGet();tuningWake.trySend(Unit);return@withLock
                         }
+                        if(cycleRevision!=tuningRevision.get()) return@withLock
                         val txWriteAllowed = current.pttState == PttState.OFF
                         var wroteTx = false
                         if (presetSingle && tx?.isConnected == true) {
@@ -2187,7 +2223,7 @@ class RadioTrackingService(
                             else if (tx.supportsAtomicPair) "Yaesu CAT frequency pair not applied; see yaesu diagnostics"
                             else "Preset RX/TX VFO could not be identified or tuned; check the radio preset")
                         } else if (split && tx?.supportsAtomicPair == true && desiredRx != null) {
-                            when (tx.setTrackingFrequencies(desiredRx, desiredTx)) {
+                            when (tx.setTrackingFrequenciesForReference(desiredRx, desiredTx,current.remoteRadio?.nativeProfileGeneration)) {
                                 FrequencyPairResult.APPLIED -> {
                                     observedTx = tx.remoteState?.value?.txFrequencyHz
                                     observedRx = tx.remoteState?.value?.rxFrequencyHz
@@ -2350,6 +2386,8 @@ class RadioTrackingService(
                 settingsRepo.getSatelliteOffset(transponder.catnum ?: 0))) }?.let { pair ->
                 persistBaseFrequencies(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
                     pair.nominalRxHz,pair.nominalTxHz))
+                _state.update {it.copy(txBaseFrequencyHz=pair.nominalTxHz,nominalRxFrequencyHz=pair.nominalRxHz,
+                    nominalTxFrequencyHz=pair.nominalTxHz)}
             }
             nativeBaseOverride=null
             calculatorTuning = tuning
