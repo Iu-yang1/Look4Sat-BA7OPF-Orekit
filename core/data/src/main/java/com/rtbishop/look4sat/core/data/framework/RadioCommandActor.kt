@@ -227,6 +227,11 @@ class SerialRadioController(
         execute { delegate.selectSatelliteProfile(name,transponderUuid) }
     override suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies) =
         execute { delegate.updateTrackingBases(bases) }
+    override suspend fun refreshNativeProfile() = execute { delegate.refreshNativeProfile() }
+    override suspend fun updateTrackingBasesForReference(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies, generation: Long?) =
+        execute { delegate.updateTrackingBasesForReference(bases,generation) }
+    override suspend fun setTrackingFrequenciesForReference(rxHz: Long, txHz: Long?, generation: Long?) =
+        execute { delegate.setTrackingFrequenciesForReference(rxHz,txHz,generation) }
     override suspend fun profileStoreCommand(data:ByteArray)=execute {delegate.profileStoreCommand(data)}
     override suspend fun setNativeCwOptions(options: com.rtbishop.look4sat.core.domain.repository.NativeCwOptions) =
         execute { delegate.setNativeCwOptions(options) }

@@ -440,6 +440,26 @@ class L4sControllerTest {
         assertFalse(radio.setTxVfoFrequency(145900000));radio.disconnect()
     }
 
+    @Test fun liveReferenceIsPolledAndOldPairIsHeld()=runTest {
+        val transport=ScriptedL4sTransport(profiles=true,referenceRevision=true)
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
+        assertTrue(radio.connect())
+        val generation=radio.remoteState.value.nativeProfileGeneration
+        transport.baseRx+=1000;transport.profileGeneration++
+        advanceTimeBy(600);runCurrent()
+        assertEquals(435101000L,radio.remoteState.value.nativeBaseFrequencies!!.rxHz)
+        assertEquals(FrequencyPairResult.HELD,radio.setTrackingFrequenciesForReference(435100000,145900000,generation))
+        assertTrue(radio.setSplitModes("FM","FM"))
+        assertEquals(FrequencyPairResult.APPLIED,radio.setTrackingFrequencies(435101000,145900000))
+        val wire=transport.requests.last {L4sProtocol.u16(it,0)==L4sProtocol.PAIR}
+        assertEquals(29,wire.size)
+        assertEquals(transport.profileGeneration,L4sProtocol.u32(wire,25))
+        transport.profileGeneration++;transport.baseRx+=1000
+        assertEquals(FrequencyPairResult.HELD,radio.setTrackingFrequencies(435102000,145900000))
+        assertEquals(435102000L,radio.remoteState.value.nativeBaseFrequencies!!.rxHz)
+        radio.disconnect()
+    }
+
     @Test fun stalePhoneBaseCannotOverwriteNewHandsetSave()=runTest {
         val transport=ScriptedL4sTransport(profiles=true)
         val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
@@ -475,7 +495,8 @@ private class ScriptedL4sTransport(
     private val acceptPairOnly:Boolean=false,
     private var dropFirstCwReply:Boolean=false,
     private val extensions:Boolean=false,
-    private val offline:Boolean=false
+    private val offline:Boolean=false,
+    private val referenceRevision:Boolean=false
 ):RadioTransport {
     var nextReadDelay=0L
     var readChunkSize=3
@@ -529,7 +550,7 @@ private class ScriptedL4sTransport(
             data=ByteArray(42)
             "L4S1".toByteArray().copyInto(data);data[4]=3
             val bits=if(profiles)463 else if(nativeSettings)207 else if(displayContext)79 else 15
-            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0)).toLong());L4sProtocol.put16(data,9,10)
+            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0) or (if(referenceRevision)131072 else 0)).toLong());L4sProtocol.put16(data,9,10)
             data[11]=92;data[12]=10;data[13]=45;L4sProtocol.put16(data,14,1500)
             L4sProtocol.put32(data,16,18000000);L4sProtocol.put32(data,20,1300000000)
             "mock-v1".toByteArray().copyInto(data,24);data[40]=15;data[41]=9
@@ -549,7 +570,8 @@ private class ScriptedL4sTransport(
                     rxMode=L4sProtocol.effectiveRxMode(p[12].toInt(),txMode)
                     modeReady=true
                 }
-                L4sProtocol.PAIR -> if(acceptPairOnly) result=L4sProtocol.ACCEPTED
+                L4sProtocol.PAIR -> if(referenceRevision && (p.size!=29 || L4sProtocol.u32(p,25)!=profileGeneration)) result=9
+                else if(acceptPairOnly) result=L4sProtocol.ACCEPTED
                 else if(!ignorePair) {
                     rx=L4sProtocol.u32(p,12);tx=L4sProtocol.u32(p,16);revision=L4sProtocol.u32(p,21);pairReady=true
                 }
