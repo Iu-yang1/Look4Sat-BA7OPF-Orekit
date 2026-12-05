@@ -9,6 +9,9 @@
  */
 package com.rtbishop.look4sat.core.data.ft4
 
+import com.rtbishop.look4sat.core.domain.audio.AudioFailure
+import com.rtbishop.look4sat.core.domain.audio.AudioFailureCode
+
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -381,7 +384,8 @@ private class AndroidFt4AudioOutput(
                 com.rtbishop.look4sat.core.data.audio.RadioAudioSession.deviceKey(it)==preferredKey
             }
             if(device==null || !candidate.setPreferredDevice(device)) {
-                candidate.release();error("Selected radio audio output is unavailable")
+                candidate.release()
+                throw AudioFailure(AudioFailureCode.OUTPUT_UNAVAILABLE)
             }
             candidate.addOnRoutingChangedListener({ route ->
                 if(route.routedDevice?.let { com.rtbishop.look4sat.core.data.audio.RadioAudioSession.deviceKey(it) }!=preferredKey) {

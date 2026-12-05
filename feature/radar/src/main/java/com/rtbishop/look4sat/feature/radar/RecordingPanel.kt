@@ -135,7 +135,7 @@ internal fun RecordingPanel(satellite: String,passAos: Long?,providedRecorder: I
                     microphone.launch(Manifest.permission.RECORD_AUDIO)
                 else startWithNotification()
             },enabled=selectedSource!=null && !state.playing,modifier=Modifier.fillMaxWidth()) {Text(stringResource(R.string.recording_start))}
-            (error ?: state.error)?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+            (error ?: state.error)?.let {Text(com.rtbishop.look4sat.core.presentation.audioErrorText(it),color=MaterialTheme.colorScheme.error)}
             if(exported) Text(stringResource(R.string.rc_n76_saved),color=MaterialTheme.colorScheme.primary)
             if(state.playing) OutlinedButton(onClick={operation {recorder.stopPlayback()}},modifier=Modifier.fillMaxWidth()) {Text(stringResource(R.string.rc_n76_stop_playback))}
             HorizontalDivider()

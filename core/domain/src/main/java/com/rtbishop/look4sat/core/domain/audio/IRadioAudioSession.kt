@@ -22,15 +22,17 @@ data class RadioAudioDevice(val key: String, val name: String, val input: Boolea
 
 object RadioAudioPolicy {
     fun requireTransmit(settings: RadioAudioSettings, automatic: Boolean) {
-        check(settings.backend!=RadioAudioBackend.UNCONFIGURED) { "Select the radio audio connection in CAT settings" }
-        require(settings.txLatencyMillis in -500..1000) { "Audio timing correction must be between -500 and 1000 ms" }
-        if(settings.backend==RadioAudioBackend.ANDROID_DEVICE) check(settings.txDeviceKey.isNotBlank()) { "Select a radio audio output" }
+        if (settings.backend == RadioAudioBackend.UNCONFIGURED) throw AudioFailure(AudioFailureCode.CONNECTION_REQUIRED)
+        if (settings.txLatencyMillis !in -500..1000) throw AudioFailure(AudioFailureCode.TIMING_INVALID)
+        if (settings.backend == RadioAudioBackend.ANDROID_DEVICE && settings.txDeviceKey.isBlank())
+            throw AudioFailure(AudioFailureCode.OUTPUT_UNAVAILABLE)
     }
     fun requireRoute(expected: String, actual: String?) {
-        check(expected.isNotBlank() && expected==actual) { "Radio audio route is unavailable or changed" }
+        if (expected.isBlank() || expected != actual) throw AudioFailure(AudioFailureCode.OUTPUT_ROUTE_CHANGED)
     }
     fun requireAutomaticReady(state: RadioAudioState) {
-        check(state.transmittingReady && state.linkSelfCheckPassed && state.error==null) { "Radio audio link self-check has not passed" }
+        if (!state.transmittingReady || !state.linkSelfCheckPassed || state.error != null)
+            throw AudioFailure(AudioFailureCode.SELF_CHECK_REQUIRED)
     }
 }
 

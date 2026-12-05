@@ -131,7 +131,7 @@ internal fun JttyScreen(
         ) {
             (state.error ?: state.receive.error ?: state.radio.lastCommandError)?.let { error ->
                 TextButton(onClick = { action(JttyAction.DismissError) }) {
-                    Text(error, color = MaterialTheme.colorScheme.error)
+                    Text(com.rtbishop.look4sat.core.presentation.audioErrorText(error), color = MaterialTheme.colorScheme.error)
                 }
             }
             when (page) {

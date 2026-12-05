@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">Selected audio input is unavailable. Reconnect or select another input.</string>
+    <string name="audio_error_input_route">Audio input changed. Check the selected receive device.</string>
+    <string name="audio_error_input_read">Cannot capture audio. Check microphone permission and the input device.</string>
+    <string name="audio_error_input_format">No supported mono recording format. Select another audio input.</string>
+    <string name="audio_error_output_unavailable">Selected audio output is unavailable. Reconnect or select another output.</string>
+    <string name="audio_error_output_route">Audio output changed. Transmission stopped; check the radio output.</string>
+    <string name="audio_error_connection">Select the radio audio connection in CAT settings.</string>
+    <string name="audio_error_timing">Audio timing correction must be between -500 and 1000 ms.</string>
+    <string name="audio_error_selfcheck">Run the radio and audio self-check before transmitting.</string>
+    <string name="audio_error_link">Radio audio connection failed. Check the connection and reconnect.</string>
+</resources>

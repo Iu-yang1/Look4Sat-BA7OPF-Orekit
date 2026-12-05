@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">තෝරාගත් ශ්‍රව්‍ය ආදානය නොමැත. නැවත සම්බන්ධ කරන්න හෝ වෙනත් ආදානයක් තෝරන්න.</string>
+    <string name="audio_error_input_route">ශ්‍රව්‍ය ආදානය වෙනස් වී ඇත. තෝරාගත් ග්‍රාහක උපාංගය පරීක්ෂා කරන්න.</string>
+    <string name="audio_error_input_read">ශ්‍රව්‍ය ග්‍රහණය කළ නොහැක. මයික්‍රෆෝන අවසරය සහ ආදාන උපාංගය පරීක්ෂා කරන්න.</string>
+    <string name="audio_error_input_format">සහාය දක්වන ඒකනාලිකා පටිගත කිරීමේ ආකෘතියක් නොමැත. වෙනත් ශ්‍රව්‍ය ආදානයක් තෝරන්න.</string>
+    <string name="audio_error_output_unavailable">තෝරාගත් ශ්‍රව්‍ය ප්‍රතිදානය නොමැත. නැවත සම්බන්ධ කරන්න හෝ වෙනත් ප්‍රතිදානයක් තෝරන්න.</string>
+    <string name="audio_error_output_route">ශ්‍රව්‍ය ප්‍රතිදානය වෙනස් වී ඇත. සම්ප්‍රේෂණය නවතා ඇත; ගුවන්විදුලි ප්‍රතිදානය පරීක්ෂා කරන්න.</string>
+    <string name="audio_error_connection">CAT සැකසුම් තුළ ගුවන්විදුලි ශ්‍රව්‍ය සම්බන්ධතාව තෝරන්න.</string>
+    <string name="audio_error_timing">ශ්‍රව්‍ය ප්‍රමාද නිවැරදි කිරීම මිලි තත්පර -500 සහ 1000 අතර විය යුතුය.</string>
+    <string name="audio_error_selfcheck">සම්ප්‍රේෂණයට පෙර ගුවන්විදුලි සහ ශ්‍රව්‍ය ස්වයං පරීක්ෂාව ක්‍රියාත්මක කරන්න.</string>
+    <string name="audio_error_link">ගුවන්විදුලි ශ්‍රව්‍ය සම්බන්ධතාව අසාර්ථකයි. සම්බන්ධතාව පරීක්ෂා කර නැවත සම්බන්ධ කරන්න.</string>
+</resources>

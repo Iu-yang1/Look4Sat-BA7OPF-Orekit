@@ -227,7 +227,7 @@ internal fun CwConsole(
                         }
                         com.rtbishop.look4sat.core.presentation.LogIdentityHint(myCallsign,log.stationGrid)
                         val message = error ?: remote?.error ?: control.errorMessage
-                        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        message?.let { Text(com.rtbishop.look4sat.core.presentation.audioErrorText(it), color = MaterialTheme.colorScheme.error) }
                         if (message == null && available && !control.canSendL4sCw()) {
                             val reason = when {
                                 remote?.connected != true -> R.string.cw_console_disconnected
@@ -348,7 +348,7 @@ private fun CwPresetEditor(index: Int, text: String, error: String?, onText: (St
                         }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { Text(com.rtbishop.look4sat.core.presentation.audioErrorText(it), color = MaterialTheme.colorScheme.error) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.btn_cancel)) }
                     TextButton(onClick = onAccept) { Text(stringResource(R.string.btn_accept)) }

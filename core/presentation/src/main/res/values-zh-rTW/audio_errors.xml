@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">所選音訊輸入無法使用，請重新連接或選擇其他輸入。</string>
+    <string name="audio_error_input_route">音訊輸入已變更，請檢查所選接收裝置。</string>
+    <string name="audio_error_input_read">無法擷取音訊，請檢查麥克風權限與輸入裝置。</string>
+    <string name="audio_error_input_format">沒有支援的單聲道錄音格式，請選擇其他音訊輸入。</string>
+    <string name="audio_error_output_unavailable">所選音訊輸出無法使用，請重新連接或選擇其他輸出。</string>
+    <string name="audio_error_output_route">音訊輸出已變更，發射已停止，請檢查電台輸出裝置。</string>
+    <string name="audio_error_connection">請在 CAT 設定中選擇電台音訊連線。</string>
+    <string name="audio_error_timing">音訊延遲修正須介於 -500 至 1000 毫秒。</string>
+    <string name="audio_error_selfcheck">請先執行電台與音訊自我檢查，再進行發射。</string>
+    <string name="audio_error_link">電台音訊連線失敗，請檢查連線後重新連接。</string>
+</resources>

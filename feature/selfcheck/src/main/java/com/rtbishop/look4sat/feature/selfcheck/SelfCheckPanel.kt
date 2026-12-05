@@ -155,7 +155,8 @@ fun SelfCheckPanel(container: IMainContainer, onDismiss: () -> Unit) {
                         if (result.item == CheckItem.CALIBRATION && result.status == CheckStatus.NOT_CHECKED)
                             Text(stringResource(R.string.selfcheck_uncalibrated), style = MaterialTheme.typography.bodySmall)
                         if (ui.page == "detail") {
-                            if (result.detail.isNotBlank()) Text(result.detail, style = MaterialTheme.typography.bodySmall)
+                            if (result.detail.isNotBlank()) Text(com.rtbishop.look4sat.core.presentation.audioErrorText(result.detail),
+                                style = MaterialTheme.typography.bodySmall)
                             if (result.action != CheckAction.NONE) TextButton(onClick = {
                                 when (result.action) {
                                     CheckAction.CONNECT -> model.onAction(SelfCheckAction.Connect)

@@ -58,10 +58,17 @@ fun RadioAudioSettingsContent(
     val save = {
         try {
             val correction=txLatency.toLongOrNull()
-            require(correction!=null && correction in -500..1000) { "Audio timing correction must be between -500 and 1000 ms" }
+            if (correction == null || correction !in -500..1000)
+                throw com.rtbishop.look4sat.core.domain.audio.AudioFailure(
+                    com.rtbishop.look4sat.core.domain.audio.AudioFailureCode.TIMING_INVALID)
             val value=RadioAudioSettings(backend,input,output,host.trim(),port.toIntOrNull() ?: 0,networkCat && backend==RadioAudioBackend.ICOM_WLAN,correction)
             when(backend) {
-                RadioAudioBackend.ANDROID_DEVICE -> require(input.isNotBlank() && output.isNotBlank()) { "Select RX and TX audio devices" }
+                RadioAudioBackend.ANDROID_DEVICE -> {
+                    if (input.isBlank()) throw com.rtbishop.look4sat.core.domain.audio.AudioFailure(
+                        com.rtbishop.look4sat.core.domain.audio.AudioFailureCode.INPUT_UNAVAILABLE)
+                    if (output.isBlank()) throw com.rtbishop.look4sat.core.domain.audio.AudioFailure(
+                        com.rtbishop.look4sat.core.domain.audio.AudioFailureCode.OUTPUT_UNAVAILABLE)
+                }
                 RadioAudioBackend.ICOM_WLAN -> {
                     require(value.host.isNotBlank() && value.controlPort in 1..65535) { "Enter a radio address and valid port" }
                     if(username.isNotBlank() || password.isNotBlank()) session.saveCredentials(username,password,model,value)
@@ -114,7 +121,8 @@ fun RadioAudioSettingsContent(
             if(backend!=RadioAudioBackend.UNCONFIGURED) OutlinedTextField(txLatency,{ txLatency=it },modifier=Modifier.fillMaxWidth(),
                 label={ Text(stringResource(R.string.radio_audio_tx_latency)) },singleLine=true,
                 supportingText={ Text(stringResource(R.string.radio_audio_tx_latency_hint)) })
-            error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+            error?.let { Text(audioErrorText(it,
+                com.rtbishop.look4sat.core.domain.audio.AudioFailureCode.LINK_FAILED),color=MaterialTheme.colorScheme.error) }
             CardButton(onClick = save, text = stringResource(R.string.btn_save),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
         }

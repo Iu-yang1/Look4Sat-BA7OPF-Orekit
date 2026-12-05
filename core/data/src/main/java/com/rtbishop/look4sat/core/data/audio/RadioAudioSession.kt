@@ -98,7 +98,10 @@ class RadioAudioSession(
                 lan=session
                 lanObserver=scope.launch { session.state.collect { s ->
                     if(lan===session && configured==config) {
-                        status.value=s
+                        status.value=s.copy(error = s.error?.let { detail ->
+                            com.rtbishop.look4sat.core.domain.audio.AudioFailure(
+                                com.rtbishop.look4sat.core.domain.audio.AudioFailureCode.LINK_FAILED, detail).message
+                        })
                         if(s.error!=null) abortTransmit()
                     }
                 } }

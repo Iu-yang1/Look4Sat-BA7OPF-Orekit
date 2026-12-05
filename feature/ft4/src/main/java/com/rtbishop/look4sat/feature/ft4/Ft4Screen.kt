@@ -138,7 +138,10 @@ internal fun Ft4Workbench(
     val panel = DigitalRadioPanelState(state.radio, state.trackingPass, state.orbitalPosition,
         state.satelliteTrack, state.orientationValues, state.shouldShowSweep, state.shouldUseCompass)
     val transmitting = state.transmitState !is Ft4TransmitState.Idle && state.transmitState !is Ft4TransmitState.Failed
-    val audioStatus = state.radioAudio.error ?: stringResource(
+    val audioStatus = state.radioAudio.error?.let {
+        com.rtbishop.look4sat.core.presentation.audioErrorText(it,
+            com.rtbishop.look4sat.core.domain.audio.AudioFailureCode.LINK_FAILED)
+    } ?: stringResource(
         if (state.usesNetworkAudio && state.radioAudio.transmittingReady && !state.radioAudio.linkSelfCheckPassed)
             R.string.radio_audio_selfcheck
         else if (state.radioAudio.transmittingReady) R.string.radio_audio_ready else R.string.radio_audio_waiting
@@ -194,7 +197,7 @@ internal fun Ft4Workbench(
                 }
             }
             (state.transmitState as? Ft4TransmitState.Failed)?.let {
-                Text(it.reason, color = MaterialTheme.colorScheme.error)
+                Text(com.rtbishop.look4sat.core.presentation.audioErrorText(it.reason), color = MaterialTheme.colorScheme.error)
             }
             when (page) {
                 DigitalPage.SPECTRUM -> {

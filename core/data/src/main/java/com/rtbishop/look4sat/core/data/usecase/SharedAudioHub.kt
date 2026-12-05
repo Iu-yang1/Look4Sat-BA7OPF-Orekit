@@ -9,6 +9,10 @@
  */
 package com.rtbishop.look4sat.core.data.usecase
 
+import com.rtbishop.look4sat.core.domain.audio.AudioFailure
+import com.rtbishop.look4sat.core.domain.audio.AudioFailureCode
+import com.rtbishop.look4sat.core.domain.audio.audioFailureMessage
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioDeviceCallback
@@ -182,7 +186,7 @@ class SharedAudioHub(
             readLoop(recorder, candidate)
         } catch (error: Exception) {
             if (currentCoroutineContext().isActive) {
-                _state.value = AudioHubState.Failed(error.message ?: error.javaClass.simpleName)
+                _state.value = AudioHubState.Failed(audioFailureMessage(error, AudioFailureCode.INPUT_READ_FAILED))
                 // 录音资源暂不可用是可恢复状态，不能把异常抛入界面收集协程导致应用退出。
                 subscribers.values.forEach { it.channel.close() }
                 subscribers.clear()
@@ -210,10 +214,11 @@ class SharedAudioHub(
             } else {
                 recorder.read(shortBuffer, 0, shortBuffer.size, AudioRecord.READ_BLOCKING)
             }
-            check(count >= 0) { "AudioRecord.read 失败: $count" }
+            if (count < 0) throw AudioFailure(AudioFailureCode.INPUT_READ_FAILED, "AudioRecord.read=$count")
             if (count == 0) continue
             preferredDeviceKey?.let { expected ->
-                check(recorder.routedDevice?.let(::deviceKey)==expected) { "Selected radio audio input route changed" }
+                if (recorder.routedDevice?.let(::deviceKey) != expected)
+                    throw AudioFailure(AudioFailureCode.INPUT_ROUTE_CHANGED)
             }
             updateSystemSilenced(recorder)
 
@@ -274,7 +279,7 @@ class SharedAudioHub(
         val selectedDevice = selectedKey?.let { key ->
             audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
                 .firstOrNull { deviceKey(it) == key }
-                ?: error("选择的音频输入设备当前不可用")
+                ?: throw AudioFailure(AudioFailureCode.INPUT_UNAVAILABLE)
         }
         for (candidate in CANDIDATES) {
             val bytesPerSample = if (candidate.encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
@@ -322,7 +327,7 @@ class SharedAudioHub(
             }
             recorder.release()
         }
-        error("没有可用的单声道录音配置: ${failures.joinToString()}")
+        throw AudioFailure(AudioFailureCode.INPUT_FORMAT_UNSUPPORTED, failures.joinToString())
     }
 
     private fun refreshInputDevices() {

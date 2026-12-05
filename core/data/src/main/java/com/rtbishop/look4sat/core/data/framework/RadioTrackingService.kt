@@ -55,9 +55,7 @@ import com.rtbishop.look4sat.core.domain.repository.radioContextKey
 import com.rtbishop.look4sat.core.domain.ft4.Ft4CatWindow
 import com.rtbishop.look4sat.core.domain.model.RadioPttMethod
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -253,31 +251,10 @@ class RadioTrackingService(
     @Volatile private var manualOwner = RadioTransmitOwner.NONE
     private val manualEpoch = AtomicLong()
     private val tuningWake = Channel<Unit>(Channel.CONFLATED)
-    private val ft4WaveformUsers = AtomicInteger()
-    private val ft4TransmitWindow = AtomicReference<Ft4CatWindow?>(null)
-
-    override fun reserveFt4TransmitWindow(window: Ft4CatWindow): AutoCloseable {
-        ft4TransmitWindow.set(window)
-        tuningWake.trySend(Unit)
-        return AutoCloseable {
-            ft4TransmitWindow.compareAndSet(window, null)
-            tuningWake.trySend(Unit)
-        }
-    }
-
-    override fun protectFt4Waveforms(): AutoCloseable {
-        ft4WaveformUsers.incrementAndGet()
-        tuningWake.trySend(Unit)
-        val closed = AtomicBoolean()
-        return AutoCloseable {
-            if (closed.compareAndSet(false, true)) {
-                ft4WaveformUsers.decrementAndGet()
-                tuningWake.trySend(Unit)
-            }
-        }
-    }
-    private val connectionMutex = Mutex()
-    private val connecting = AtomicBoolean()
+    private val ft4Coordination = Ft4TransmitCoordination { tuningWake.trySend(Unit) }
+    override fun reserveFt4TransmitWindow(window: Ft4CatWindow): AutoCloseable = ft4Coordination.reserve(window)
+    override fun protectFt4Waveforms(): AutoCloseable = ft4Coordination.protect()
+    private val connectionLifecycle = RadioConnectionLifecycle()
     private val transmitMutex = Mutex()
     private val tuningRevision = AtomicLong()
     private val pendingControls = AtomicInteger()
@@ -302,7 +279,7 @@ class RadioTrackingService(
     private val hasTransmitClaim: Boolean
         get() = transmitPreparing || activeTxLease != null || manualOwner != RadioTransmitOwner.NONE
 
-    override suspend fun applyRadioControlSettings(settings:RadioControlSettings):Boolean=connectionMutex.withLock connection@ {
+    override suspend fun applyRadioControlSettings(settings:RadioControlSettings):Boolean=connectionLifecycle.withLock connection@ {
         var reconnectRequired=false
         var wasConnected=false
         val accepted=transmitMutex.withLock edit@ {
@@ -370,14 +347,10 @@ class RadioTrackingService(
         diagnose("connect/request", "model=${settings.radioModel} transport=${settings.catTransport} " +
             "enabled=${settings.enabled} split=${settings.splitMode} " +
             "txConfigured=${settings.txRadioAddress.isNotBlank()} rxConfigured=${settings.rxRadioAddress.isNotBlank()}")
-        if (!connecting.compareAndSet(false, true)) {
-            diagnose("connect/skipped", "Connection attempt already in progress")
-            return
-        }
-        try {
-            connectionMutex.withLock { connectRadiosLocked() }
-        } finally {
-            connecting.set(false)
+        connectionLifecycle.connect(
+            onDuplicate = { diagnose("connect/skipped", "Connection attempt already in progress") }
+        ) {
+            connectRadiosLocked()
         }
     }
 
@@ -788,7 +761,7 @@ class RadioTrackingService(
         false
     }
 
-    override suspend fun disconnectRadios(): Unit = connectionMutex.withLock {
+    override suspend fun disconnectRadios(): Unit = connectionLifecycle.withLock {
         disconnectRadiosLocked()
     }
 
@@ -2031,13 +2004,13 @@ class RadioTrackingService(
         var lastFt4Slot: Long? = null
         var lastIc820DialRead = 0L
         while (currentCoroutineContext().isActive && _state.value.isActive) {
-            val window = Ft4CatWindow.following(clock.nowMillis()).takeIf { ft4WaveformUsers.get() > 0 }
+            val window = Ft4CatWindow.following(clock.nowMillis()).takeIf { ft4Coordination.active }
             val budget = window?.let { Ft4CatBudget(it, clock) }
             try {
                 withContext(budget ?: kotlin.coroutines.EmptyCoroutineContext) {
                 transmitMutex.withLock {
                     val mayTune = pendingControls.get()==0 && (budget == null || (budget.remainingMillis() >= 450L &&
-                        lastFt4Slot != window.nextSlotUtcMillis && window != ft4TransmitWindow.get()))
+                        lastFt4Slot != window.nextSlotUtcMillis && window != ft4Coordination.reservedWindow))
                     if (!hasTransmitClaim && mayTune) refreshCatTransmitState()
                     val current = _state.value
                     if (!current.isActive) return@withLock
@@ -2117,7 +2090,7 @@ class RadioTrackingService(
                         (budget == null || mayTune && budget.remainingMillis() >= 1_000L)
                     val dialPair = if (pollIc820Dial) {
                         lastIc820DialRead = now
-                        tx?.readTrackingFrequencies(allowBandExchange = ft4WaveformUsers.get() == 0)
+                        tx?.readTrackingFrequencies(allowBandExchange = !ft4Coordination.active)
                     } else null
                     if (!frozen && (budget == null && !presetSingle || dialPair != null) &&
                         calculated == null && tx?.remoteState==null) {
@@ -2196,8 +2169,8 @@ class RadioTrackingService(
                     val desiredRx = tuneCalculated?.rxHz ?: nominalRx?.let(tunePosition::getDownlinkFreq)
                     // The FT4 lease preloads the slot-midpoint frequency. Hold both CAT legs
                     // until the waveform ends so no synthesizer step occurs under modulation.
-                    if (mayTune && (budget != null || ft4WaveformUsers.get() == 0) &&
-                        (window == null || window != ft4TransmitWindow.get()) &&
+                    if (mayTune && (budget != null || !ft4Coordination.active) &&
+                        (window == null || window != ft4Coordination.reservedWindow) &&
                         !frozen && dialFollowState.activeLeg == null) {
                         lastFt4Slot = window?.nextSlotUtcMillis
                         if(nominalRx!=null && tx?.remoteState?.value?.capabilities?.satelliteProfiles==true &&
@@ -2298,7 +2271,7 @@ class RadioTrackingService(
                 }
             }
             val next = Ft4CatWindow.following(clock.nowMillis())
-            val wait = if (ft4WaveformUsers.get() == 0) interval else {
+            val wait = if (!ft4Coordination.active) interval else {
                 val untilWindow = next.startUtcMillis - clock.nowMillis()
                 if (untilWindow > 0) minOf(interval, untilWindow) else minOf(interval, 100L)
             }
@@ -2505,10 +2478,10 @@ class RadioTrackingService(
     }
 
     private suspend fun awaitFt4ControlWindow(): Ft4CatBudget? {
-        while (ft4WaveformUsers.get() > 0) {
+        while (ft4Coordination.active) {
             val now = clock.nowMillis()
             val window = Ft4CatWindow.following(now)
-            if (window.remainingMillis(now) >= 1_000L && ft4TransmitWindow.get() != window) return Ft4CatBudget(window, clock)
+            if (window.remainingMillis(now) >= 1_000L && ft4Coordination.reservedWindow != window) return Ft4CatBudget(window, clock)
             delay((window.startUtcMillis - now).coerceIn(10L, 100L))
         }
         return null

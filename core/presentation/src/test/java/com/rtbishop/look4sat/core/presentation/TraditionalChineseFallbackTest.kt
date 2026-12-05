@@ -27,33 +27,37 @@ import org.w3c.dom.Element
 /**
  * Android 7+ resolves Chinese by script, so an unqualified values-zh is treated as
  * zh-Hans and a Traditional device (zh-TW / zh-HK / zh-MO, i.e. zh-Hant) never matches
- * it — it used to fall back to the English default. values-b+zh+Hant carries the
- * Simplified text for those devices, and the locale filter in the convention plugin
- * keeps that config in the APK.
+ * it — it used to fall back to the English default. values-b+zh+Hant carries
+ * Traditional translations and Chinese fallback resources, and the locale filter
+ * in the convention plugin keeps that config in the APK.
  *
  * Both halves fail silently at runtime (English strings, or a Hant config dropped from
- * the resource table), so they are pinned here: keep the Hant copy verbatim and keep
- * the Traditional locales in the locale filter.
+ * the resource table), so require matching keys/format arguments across resource
+ * files and keep the Traditional locales in the locale filter.
  */
 class TraditionalChineseFallbackTest {
 
-    private val simplified = stringEntries("src/main/res/values-zh/strings.xml")
-    private val traditional = stringEntries("src/main/res/values-b+zh+Hant/strings.xml")
+    private val simplified = languageEntries("src/main/res/values-zh")
+    private val traditional = languageEntries("src/main/res/values-b+zh+Hant")
     private val conventionPlugin = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "build-logic/convention/src/main/java/com/rtbishop/look4sat/convention/PluginSetupUtils.kt") }
         .first { it.isFile }
 
     @Test
-    fun `hant fallback is a verbatim copy of the simplified strings`() {
+    fun `hant resources cover Chinese keys and preserve formatting arguments`() {
         assertTrue("values-zh/strings.xml looks empty or unparsable", simplified.size > 400)
         val missing = (simplified.keys - traditional.keys).sorted()
         val extra = (traditional.keys - simplified.keys).sorted()
+        val argument = Regex("%(?:\\d+\\\$)?[-#+ 0,(]*\\d*(?:\\.\\d+)?[a-zA-Z]")
         val changed = simplified.keys.intersect(traditional.keys)
-            .filter { simplified[it] != traditional[it] }
+            .filter { key ->
+                argument.findAll(simplified.getValue(key)).map { it.value }.sorted().toList() !=
+                    argument.findAll(traditional.getValue(key)).map { it.value }.sorted().toList()
+            }
             .sorted()
         assertEquals("keys missing from values-b+zh+Hant", emptyList<String>(), missing)
         assertEquals("keys only present in values-b+zh+Hant", emptyList<String>(), extra)
-        assertEquals("values-b+zh+Hant diverged from values-zh (copy the change over)", emptyList<String>(), changed)
+        assertEquals("Traditional format arguments differ from Chinese resources", emptyList<String>(), changed)
     }
 
     @Test
@@ -87,5 +91,18 @@ class TraditionalChineseFallbackTest {
             val element = nodes.item(it) as Element
             element.getAttribute("name") to element.textContent.trim()
         }
+    }
+
+    private fun languageEntries(path: String): Map<String, String> {
+        val files = File(path).listFiles { file -> file.extension == "xml" }.orEmpty()
+        assertTrue("resource directory missing: $path", files.isNotEmpty())
+        val result = linkedMapOf<String, String>()
+        files.sortedBy { it.name }.forEach { file ->
+            stringEntries(file.path).forEach { (name, value) ->
+                assertTrue("duplicate resource: $path/$name", name !in result)
+                result[name] = value
+            }
+        }
+        return result
     }
 }

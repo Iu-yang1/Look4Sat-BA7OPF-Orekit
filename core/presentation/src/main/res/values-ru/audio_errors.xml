@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">Выбранный аудиовход недоступен. Подключите его заново или выберите другой.</string>
+    <string name="audio_error_input_route">Аудиовход изменился. Проверьте выбранное устройство приёма.</string>
+    <string name="audio_error_input_read">Не удалось захватить звук. Проверьте разрешение микрофона и устройство ввода.</string>
+    <string name="audio_error_input_format">Нет поддерживаемого моноформата записи. Выберите другой аудиовход.</string>
+    <string name="audio_error_output_unavailable">Выбранный аудиовыход недоступен. Подключите его заново или выберите другой.</string>
+    <string name="audio_error_output_route">Аудиовыход изменился. Передача остановлена; проверьте выход радиостанции.</string>
+    <string name="audio_error_connection">Выберите аудиоподключение радиостанции в настройках CAT.</string>
+    <string name="audio_error_timing">Коррекция задержки звука должна быть от -500 до 1000 мс.</string>
+    <string name="audio_error_selfcheck">Перед передачей выполните проверку радиостанции и аудио.</string>
+    <string name="audio_error_link">Ошибка аудиоподключения радиостанции. Проверьте соединение и подключитесь заново.</string>
+</resources>

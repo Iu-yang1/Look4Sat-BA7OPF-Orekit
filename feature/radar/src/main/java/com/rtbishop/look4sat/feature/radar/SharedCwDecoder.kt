@@ -197,6 +197,6 @@ internal fun SharedCwDecoderPanel(
                 candidates.firstOrNull { offset >= it.start && offset < it.end }?.let { onCallsign?.invoke(it.callsign) }
             }
         }
-        cw.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        cw.error?.let { Text(com.rtbishop.look4sat.core.presentation.audioErrorText(it), color = MaterialTheme.colorScheme.error) }
     }
 }

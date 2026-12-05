@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">La entrada de audio no está disponible. Reconéctela o seleccione otra.</string>
+    <string name="audio_error_input_route">La entrada de audio ha cambiado. Compruebe el dispositivo de recepción.</string>
+    <string name="audio_error_input_read">No se puede capturar audio. Compruebe el permiso del micrófono y la entrada.</string>
+    <string name="audio_error_input_format">No hay un formato mono compatible. Seleccione otra entrada de audio.</string>
+    <string name="audio_error_output_unavailable">La salida de audio no está disponible. Reconéctela o seleccione otra.</string>
+    <string name="audio_error_output_route">La salida ha cambiado. Transmisión detenida; compruebe la salida de la radio.</string>
+    <string name="audio_error_connection">Seleccione la conexión de audio de la radio en los ajustes CAT.</string>
+    <string name="audio_error_timing">La corrección de retardo debe estar entre -500 y 1000 ms.</string>
+    <string name="audio_error_selfcheck">Ejecute la comprobación de radio y audio antes de transmitir.</string>
+    <string name="audio_error_link">Falló la conexión de audio de la radio. Compruébela y vuelva a conectar.</string>
+</resources>

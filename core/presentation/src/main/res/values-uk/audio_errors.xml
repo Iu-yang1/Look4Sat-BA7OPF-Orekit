@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">Вибраний аудіовхід недоступний. Підключіть його знову або виберіть інший.</string>
+    <string name="audio_error_input_route">Аудіовхід змінився. Перевірте вибраний приймальний пристрій.</string>
+    <string name="audio_error_input_read">Не вдалося захопити звук. Перевірте дозвіл мікрофона та пристрій введення.</string>
+    <string name="audio_error_input_format">Немає підтримуваного моноформату запису. Виберіть інший аудіовхід.</string>
+    <string name="audio_error_output_unavailable">Вибраний аудіовихід недоступний. Підключіть його знову або виберіть інший.</string>
+    <string name="audio_error_output_route">Аудіовихід змінився. Передавання зупинено; перевірте вихід радіостанції.</string>
+    <string name="audio_error_connection">Виберіть аудіопідключення радіостанції в налаштуваннях CAT.</string>
+    <string name="audio_error_timing">Корекція затримки звуку має бути від -500 до 1000 мс.</string>
+    <string name="audio_error_selfcheck">Перед передаванням виконайте перевірку радіостанції та аудіо.</string>
+    <string name="audio_error_link">Помилка аудіопідключення радіостанції. Перевірте з’єднання та підключіться знову.</string>
+</resources>

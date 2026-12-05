@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_error_input_unavailable">Seçili ses girişi kullanılamıyor. Yeniden bağlayın veya başka bir giriş seçin.</string>
+    <string name="audio_error_input_route">Ses girişi değişti. Seçili alıcı aygıtını kontrol edin.</string>
+    <string name="audio_error_input_read">Ses kaydedilemiyor. Mikrofon iznini ve giriş aygıtını kontrol edin.</string>
+    <string name="audio_error_input_format">Desteklenen mono kayıt biçimi yok. Başka bir ses girişi seçin.</string>
+    <string name="audio_error_output_unavailable">Seçili ses çıkışı kullanılamıyor. Yeniden bağlayın veya başka bir çıkış seçin.</string>
+    <string name="audio_error_output_route">Ses çıkışı değişti. İletim durduruldu; telsiz çıkışını kontrol edin.</string>
+    <string name="audio_error_connection">CAT ayarlarında telsizin ses bağlantısını seçin.</string>
+    <string name="audio_error_timing">Ses gecikmesi düzeltmesi -500 ile 1000 ms arasında olmalıdır.</string>
+    <string name="audio_error_selfcheck">İletimden önce telsiz ve ses denetimini çalıştırın.</string>
+    <string name="audio_error_link">Telsiz ses bağlantısı başarısız. Bağlantıyı kontrol edip yeniden bağlanın.</string>
+</resources>

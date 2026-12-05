@@ -34,11 +34,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -78,9 +76,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,7 +112,6 @@ import com.rtbishop.look4sat.core.domain.model.GRIDLESS_QSO_BUCKET
 import com.rtbishop.look4sat.core.domain.model.AwardProgress
 import com.rtbishop.look4sat.core.domain.model.AwardType
 import com.rtbishop.look4sat.core.domain.model.firstCallsByGrid
-import com.rtbishop.look4sat.core.domain.model.MapSource
 import com.rtbishop.look4sat.core.domain.model.myStationGrids
 import com.rtbishop.look4sat.core.domain.model.scopedToStation
 import com.rtbishop.look4sat.core.domain.model.scopedToStations
@@ -136,28 +133,23 @@ import com.rtbishop.look4sat.core.presentation.isVerticalLayout
 import com.rtbishop.look4sat.core.presentation.layoutPadding
 import com.rtbishop.look4sat.core.presentation.sheetDialogContainerColor
 import com.rtbishop.look4sat.core.presentation.sheetDialogShape
-import org.osmdroid.tileprovider.MapTileProviderBasic
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.events.DelayedMapListener
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.FolderOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.TilesOverlay
-import java.net.URLEncoder
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
 // Overlay indices
-private const val OVERLAY_TDT_LABELS = 0
+internal const val OVERLAY_TDT_LABELS = 0
 private const val OVERLAY_GRID = 1
 private const val OVERLAY_STATION = 2
 private const val OVERLAY_TRACK = 3
@@ -171,9 +163,9 @@ private const val OVERLAY_COUNT = 10
 
 private val minLat = MapView.getTileSystem().minLatitude
 private val maxLat = MapView.getTileSystem().maxLatitude
-private val offlineTileSource = XYTileSource("tiles", 0, 6, 256, ".webp", emptyArray<String>())
-private const val OFFLINE_MAX_ZOOM = 7.0
-private const val TIANDITU_MAX_ZOOM = 18.0
+internal val offlineTileSource = XYTileSource("tiles", 0, 6, 256, ".webp", emptyArray<String>())
+internal const val OFFLINE_MAX_ZOOM = 7.0
+internal const val TIANDITU_MAX_ZOOM = 18.0
 private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     strokeWidth = 3f
     style = Paint.Style.STROKE
@@ -210,7 +202,7 @@ private val moonIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 private var mapAccentColor = "#FFE082".toColorInt()
 
 /** Grayscale + invert filter that turns the offline OSM map dark; unused (and off) in light theme. */
-private val darkTileFilter by lazy { createColorFilter() }
+internal val darkTileFilter by lazy { createColorFilter() }
 
 /** Theme the shared map paints were last colored for; null = not applied yet this process. */
 private var mapIsLightUi: Boolean? = null
@@ -219,7 +211,7 @@ private var mapIsLightUi: Boolean? = null
 private var appliedLightMapPalette: Boolean? = null
 
 /** True while the offline OSM source is active — satellite imagery (Tianditu) is never filtered. */
-private var offlineTilesActive = true
+internal var offlineTilesActive = true
 
 /**
  * Recolor the shared overlay paints and custom overlays for the current theme. Must run before the
@@ -1090,7 +1082,7 @@ private fun MapScreen(
                             // track/position prediction runs on the same MapView.
                             setSatelliteTrack(uiState.track.orEmpty(), view)
                             val footprint = uiState.footprint
-                            if (footprint != null) setFootprint(footprint, view)
+                            if (footprint != null) footprintLayer.update(footprint, view)
                             else (view.overlays.getOrNull(OVERLAY_FOOTPRINT) as? FolderOverlay)
                                 ?.items?.clear()
                             setPositions(uiState.positions.orEmpty(), view) {
@@ -1098,7 +1090,7 @@ private fun MapScreen(
                             }
                         } else {
                             uiState.track?.let { setSatelliteTrack(it, view) }
-                            uiState.footprint?.let { setFootprint(it, view) }
+                            uiState.footprint?.let { footprintLayer.update(it, view) }
                             uiState.positions?.let { setPositions(it, view) { item -> onAction(MapAction.SelectItem(item)) } }
                         }
                         setTerminator(uiState.sunLatDeg, uiState.sunLonDeg, view)
@@ -3187,106 +3179,6 @@ private fun GridRecentActivityLegend(
 
 // endregion
 
-// region Tile sources
-private var configuredTileMapView: MapView? = null
-private var configuredTileSource: String? = null
-private var configuredTileIsLightUi: Boolean? = null
-
-private fun configureTileSources(mapView: MapView, mapSource: String, tiandituKey: String, isLightUi: Boolean) {
-    val key = tiandituKey.trim()
-    val layers = tiandituLayers(mapSource)
-    val offlineSource = layers == null || key.isBlank()
-    offlineTilesActive = offlineSource
-    val sourceKey = if (offlineSource) MapSource.OSM else "${layers.base}:$key"
-    if (configuredTileMapView === mapView && configuredTileSource == sourceKey &&
-        configuredTileIsLightUi == isLightUi
-    ) return
-
-    configuredTileMapView = mapView
-    configuredTileSource = sourceKey
-    configuredTileIsLightUi = isLightUi
-    (mapView.overlays.getOrNull(OVERLAY_TDT_LABELS) as? TilesOverlay)?.onDetach(mapView)
-
-    if (offlineSource) {
-        mapView.setUseDataConnection(false)
-        mapView.setTileSource(offlineTileSource)
-        mapView.maxZoomLevel = OFFLINE_MAX_ZOOM
-        // The dark-map filter belongs to the dark theme only; the light theme shows plain tiles.
-        mapView.overlayManager.tilesOverlay.applyTileOverlayDefaults(if (isLightUi) null else darkTileFilter)
-        mapView.overlays[OVERLAY_TDT_LABELS] = FolderOverlay()
-        requestTileRefresh(mapView)
-        return
-    }
-
-    mapView.setUseDataConnection(true)
-    mapView.setTileSource(TiandituTileSource(layer = layers.base, key = key))
-    mapView.maxZoomLevel = TIANDITU_MAX_ZOOM
-    mapView.overlayManager.tilesOverlay.applyTileOverlayDefaults(null)
-    mapView.overlays[OVERLAY_TDT_LABELS] = TilesOverlay(
-        MapTileProviderBasic(mapView.context, TiandituTileSource(layer = layers.label, key = key)),
-        mapView.context
-    ).apply {
-        applyTileOverlayDefaults(null)
-        setUseDataConnection(true)
-    }
-    requestTileRefresh(mapView)
-}
-
-private data class TiandituLayers(val base: String, val label: String)
-
-private fun tiandituLayers(mapSource: String): TiandituLayers? = when (MapSource.normalize(mapSource)) {
-    MapSource.TIANDITU_VECTOR -> TiandituLayers(base = "vec", label = "cva")
-    MapSource.TIANDITU_IMAGE -> TiandituLayers(base = "img", label = "cia")
-    else -> null
-}
-
-private fun TilesOverlay.applyTileOverlayDefaults(colorFilter: ColorMatrixColorFilter?) {
-    setColorFilter(colorFilter)
-    setLoadingBackgroundColor(Color.TRANSPARENT)
-    setLoadingLineColor(Color.TRANSPARENT)
-}
-
-private fun requestTileRefresh(mapView: MapView) {
-    mapView.post {
-        mapView.requestLayout()
-        mapView.invalidate()
-    }
-}
-
-private fun buildTiandituWmtsUrl(
-    baseUrl: String,
-    layer: String,
-    zoom: Int,
-    row: Int,
-    col: Int,
-    encodedKey: String
-): String = "$baseUrl?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=$layer" +
-    "&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX=$zoom&TILEROW=$row&TILECOL=$col&tk=$encodedKey"
-
-private class TiandituTileSource(
-    private val layer: String,
-    key: String
-) : OnlineTileSourceBase(
-    "tianditu-wmts-https-$layer",
-    1,
-    TIANDITU_MAX_ZOOM.toInt(),
-    256,
-    ".png",
-    Array(8) { index -> "https://t$index.tianditu.gov.cn/${layer}_w/wmts" },
-    "Tianditu"
-) {
-    private val encodedKey = URLEncoder.encode(key, Charsets.UTF_8.name())
-
-    override fun getTileURLString(pMapTileIndex: Long): String = buildTiandituWmtsUrl(
-        baseUrl = getBaseUrl(),
-        layer = layer,
-        zoom = MapTileIndex.getZoom(pMapTileIndex),
-        row = MapTileIndex.getY(pMapTileIndex),
-        col = MapTileIndex.getX(pMapTileIndex),
-        encodedKey = encodedKey
-    )
-}
-// endregion
 
 // region Map overlay helpers
 
@@ -3774,65 +3666,7 @@ private fun turnsForPoints(points: List<GeoPoint>): IntArray {
 /** Within this many degrees of ±180 a line needs its neighbouring world copies drawn too. */
 private const val TRACK_DATELINE_MARGIN = 176.0
 
-/** Footprint circle, split into arcs that each stay on one side of the date line */
-private var footprintOverlay: FolderOverlay? = null
-private val footprintArcs = ArrayList<MutableList<GeoPoint>>(4)
-private val footprintLines = ArrayList<Polyline>(4)
-
-private fun setFootprint(orbitalPos: OrbitalPos, mapView: MapView) {
-    try {
-        val rangeCircle = orbitalPos.getRangeCircle()
-        // One polyline per arc, but the overlay itself is reused: replacing it detaches objects
-        // osmdroid is still drawing (same reason as the marker folder).
-        val overlay = footprintOverlay?.takeIf { mapView.overlays.getOrNull(OVERLAY_FOOTPRINT) === it }
-            ?: FolderOverlay().also {
-                footprintOverlay = it
-                mapView.overlays[OVERLAY_FOOTPRINT] = it
-            }
-        overlay.items.clear()
-        // The circle's longitudes are unwrapped around the subpoint, so they run past ±180 and a
-        // single polyline would step across the date line — osmdroid draws that step as a line
-        // straight over to the other side of the map (the circle looks broken and wrapped). Clip
-        // each point and start a new arc wherever the clipped value jumps the meridian.
-        var arcCount = 0
-        var arc: MutableList<GeoPoint>? = null
-        var previousLon = 0.0
-        var hasPrevious = false
-        for (point in rangeCircle) {
-            val lon = clipLon(point.longitude)
-            if (arc == null || (hasPrevious && abs(lon - previousLon) > 180.0)) {
-                arc = footprintArcs.getOrNull(arcCount)
-                    ?: ArrayList<GeoPoint>(rangeCircle.size).also { footprintArcs.add(it) }
-                arc.clear()
-                arcCount++
-            }
-            arc.add(GeoPoint(point.latitude, lon))
-            previousLon = lon
-            hasPrevious = true
-        }
-        var lineIndex = 0
-        for (index in 0 until arcCount) {
-            val arc = footprintArcs[index]
-            // Same world-copy reasoning as the track: near the meridian the arc that continues on
-            // the other side is drawn outside the visible copy unless it also exists one world over.
-            for (turn in turnsForPoints(arc)) {
-                while (footprintLines.size <= lineIndex) {
-                    footprintLines.add(Polyline().apply { outlinePaint.set(footprintPaint) })
-                }
-                val line = footprintLines[lineIndex]
-                lineIndex++
-                line.setPoints(
-                    if (turn == 0) arc
-                    else arc.map { GeoPoint(it.latitude, it.longitude + turn * 360.0) }
-                )
-                overlay.add(line)
-            }
-        }
-    } catch (e: Exception) {
-        println(e)
-    }
-}
-
+private val footprintLayer = SatelliteFootprintLayer(OVERLAY_FOOTPRINT, footprintPaint, ::turnsForPoints)
 /**
  * Update the NightOverlay with the current sub-solar position.
  * The overlay is created once and kept in OVERLAY_TERMINATOR; only its
@@ -3993,9 +3827,7 @@ private fun clearMapCaches() {
     lastTrackView = null
     trackOverlay = null
     trackLines.clear()
-    footprintOverlay = null
-    footprintArcs.clear()
-    footprintLines.clear()
+    footprintLayer.clear()
     configuredTileMapView = null
     configuredTileSource = null
 }
