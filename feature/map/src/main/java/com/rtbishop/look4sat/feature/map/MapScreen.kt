@@ -3489,9 +3489,7 @@ private fun setPositions(
             markerPool.clear()
             iconCache.evictAll()
             dotIcon = null
-            footprintOverlay = null
-            footprintArcs.clear()
-            footprintLines.clear()
+            footprintLayer.clear()
             mapView.addMapListener(DelayedMapListener(object : MapListener {
                 override fun onScroll(event: ScrollEvent?) = refreshPositions(mapView)
                 override fun onZoom(event: ZoomEvent?) = refreshPositions(mapView)
