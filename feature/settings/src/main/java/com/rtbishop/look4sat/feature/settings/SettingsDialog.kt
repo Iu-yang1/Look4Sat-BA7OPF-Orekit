@@ -1038,6 +1038,9 @@ private suspend fun autoScroll(
     }
 }
 
+private fun statusLabel(code: Int): String =
+    if (code == NetworkResult.CONNECTION_ERROR) "ERR" else code.toString()
+
 @Composable
 private fun statusColor(code: Int): Color = when {
     code == NetworkResult.CONNECTION_ERROR -> Color(0xFFC62828)
