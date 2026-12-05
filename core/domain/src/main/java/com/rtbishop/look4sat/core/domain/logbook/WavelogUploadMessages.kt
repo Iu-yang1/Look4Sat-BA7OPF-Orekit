@@ -41,6 +41,7 @@ fun WavelogProblem.label(): String = when (this) {
     WavelogProblem.GRID_MISMATCH -> "logged grid outside the Wavelog station grid"
     WavelogProblem.MODE_UNSUPPORTED -> "JTTY upload is unavailable; export ADIF instead"
     WavelogProblem.INCOMPLETE -> "incomplete QSO"
+    WavelogProblem.MISSING_BAND -> "missing transmit band; edit the QSO frequency/band before uploading"
     WavelogProblem.DUPLICATE -> "duplicate within this upload batch"
 }
 

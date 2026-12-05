@@ -107,7 +107,20 @@ class MainApplication : Application(), IContainerProvider, com.rtbishop.look4sat
         // automatic LoTW grid sync on every app start (gated, see checkLoTWAutoSync)
         startupWork += container.appScope.launch { checkLoTWAutoSync() }
         // Retry interrupted or newly versioned identity repair; clean logbooks skip the scan.
-        startupWork += container.appScope.launch { runCatching { container.qsoRepository.consolidateConfirmations() } }
+        startupWork += container.appScope.launch {
+            runCatching { container.qsoRepository.consolidateConfirmations() }
+            val maintenance = getSharedPreferences("qso-maintenance", MODE_PRIVATE)
+            if (!maintenance.getBoolean("missingBandsRepairedV1", false)) {
+                try {
+                    container.qsoRepository.repairMissingBands()
+                    maintenance.edit().putBoolean("missingBandsRepairedV1", true).commit()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    android.util.Log.w("Look4SatQso", "Band recovery deferred", error)
+                }
+            }
+        }
         // load satellite data on every app start
         startupWork += container.appScope.launch { container.satelliteRepo.initRepository() }
     }

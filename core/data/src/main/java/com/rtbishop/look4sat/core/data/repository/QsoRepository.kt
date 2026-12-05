@@ -13,6 +13,9 @@ import com.rtbishop.look4sat.core.data.database.QsoDao
 import com.rtbishop.look4sat.core.data.database.entity.QsoEntity
 import com.rtbishop.look4sat.core.data.maintenance.DataMaintenance
 import com.rtbishop.look4sat.core.domain.logbook.AdifCodec
+import com.rtbishop.look4sat.core.domain.logbook.recoverMissingBands
+import com.rtbishop.look4sat.core.domain.logbook.needsFmPairRecovery
+import com.rtbishop.look4sat.core.domain.model.NominalFrequencies
 import com.rtbishop.look4sat.core.domain.logbook.AdifImportResult
 import com.rtbishop.look4sat.core.domain.logbook.IQsoRepository
 import com.rtbishop.look4sat.core.domain.logbook.QsoEventCodec
@@ -44,7 +47,8 @@ class QsoRepository(
     private val dao: QsoDao,
     private val dispatcher: CoroutineDispatcher,
     private val maintenance: QsoMaintenanceState = MemoryQsoMaintenanceState(),
-    private val maintenanceScope: CoroutineScope? = null
+    private val maintenanceScope: CoroutineScope? = null,
+    private val resolveFmPair: suspend (String) -> NominalFrequencies? = { null }
 ) : IQsoRepository {
     private val importMutex = Mutex()
     private var maintenanceJob: Job? = null
@@ -72,7 +76,7 @@ class QsoRepository(
     override suspend fun find(id: Long): QsoRecord? = withContext(dispatcher) { dao.find(id)?.toDomain() }
 
     override suspend fun save(record: QsoRecord): Long = withContext(dispatcher) {
-        mutate { saveLocked(record) }
+        mutate { saveLocked(if (record.id == 0L) repairRecord(record) else record) }
     }
 
     private suspend fun saveLocked(record: QsoRecord): Long {
@@ -103,6 +107,36 @@ class QsoRepository(
                     record.rxBand != previous.rxBand || record.propagationMode != previous.propagationMode
                 )) false else saved.lotwReceived
             dao.save(saved.copy(lotwReceived = received, syncOrigin = "").toEntity())
+        }
+    }
+
+    private suspend fun repairRecord(record: QsoRecord): QsoRecord =
+        record.recoverMissingBands(if (record.needsFmPairRecovery()) resolveFmPair(record.satelliteName) else null)
+
+    override suspend fun repairMissingBands(selection: List<QsoRecord>?): List<QsoRecord> = withContext(dispatcher) {
+        mutate {
+            if (selection == null) {
+                val repairs = dao.getAll().map(QsoEntity::toDomain).mapNotNull { old ->
+                    repairRecord(old).takeIf { it != old }
+                }
+                if (repairs.isNotEmpty()) dao.saveBatch(repairs.map(QsoRecord::toEntity))
+                repairs
+            } else {
+                selection.map { snapshot ->
+                    val current = dao.find(snapshot.id)?.toDomain() ?: return@map snapshot
+                    val repairedSnapshot = repairRecord(snapshot)
+                    if (!current.sameEditableContentAs(snapshot) &&
+                        !current.sameEditableContentAs(repairedSnapshot)) return@map snapshot
+                    val repaired = repairRecord(current)
+                    if (repaired != current) dao.save(repaired.toEntity())
+                    snapshot.copy(
+                        txFrequencyHz = snapshot.txFrequencyHz ?: repaired.txFrequencyHz,
+                        rxFrequencyHz = snapshot.rxFrequencyHz ?: repaired.rxFrequencyHz,
+                        band = snapshot.band.ifBlank { repaired.band },
+                        rxBand = snapshot.rxBand.ifBlank { repaired.rxBand }
+                    )
+                }
+            }
         }
     }
 

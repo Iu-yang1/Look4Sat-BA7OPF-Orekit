@@ -171,12 +171,15 @@ class MainContainer(
     override val sunlightPredictor by lazy {
         com.rtbishop.look4sat.core.data.sunlight.OrekitSunlightPredictor(localSource, controlDiagnostics, orbitEngine)
     }
-    override val wavelogUploadRepository: IWavelogUploadRepository by lazy { WavelogUploadRepository() }
+    override val wavelogUploadRepository: IWavelogUploadRepository by lazy {
+        WavelogUploadRepository(repairRecords = { qsoRepository.repairMissingBands(it) })
+    }
     override val wavelogSyncRepository: IWavelogSyncRepository by lazy { WavelogSyncRepository() }
     override val qsoRepository: IQsoRepository by lazy {
         QsoRepository(qsoDatabase.qsoDao(), Dispatchers.IO,
             com.rtbishop.look4sat.core.data.repository.StoredQsoMaintenanceState(
-                context.getSharedPreferences("qso-maintenance", Context.MODE_PRIVATE)), appScope)
+                context.getSharedPreferences("qso-maintenance", Context.MODE_PRIVATE)), appScope,
+            satelliteRepo::uniqueFmFrequencies)
     }
     override val amSatRepo by lazy { AmSatRepository(remoteSource, appScope) }
     override val lotwRepo: ILoTWRepository by lazy { LoTWRepository() }
