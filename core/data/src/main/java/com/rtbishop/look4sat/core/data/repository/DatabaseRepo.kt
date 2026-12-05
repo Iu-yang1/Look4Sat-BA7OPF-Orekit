@@ -120,39 +120,54 @@ class DatabaseRepo(
         val tleResults = tleJobs.awaitAll()
         val radioResults = radioJobs.awaitAll()
         // report the HTTP status code of every source (200, 404, ...)
-        val sourceStatus = (tleResults + radioResults).associate { (url, result) -> url to result.code }.toMutableMap()
+        val sourceStatus = (tleResults + radioResults).associate { (url, result) -> url to result.code }
+        settingsRepo.updateDataSourcesStatus(sourceStatus)
         var importedOem = false
+        var needsSatelliteBackup = false
         // parse each source on its own: the type filters need every source's catnums, while the
         // stored elements are merged across sources below by freshness.
         val parsedPerSource = tleResults.map { (rawUrl, result) ->
             val normUrl = normalizeUrl(rawUrl)
-            val entries = if (result.code in 200..299) {
-                result.stream?.let { stream ->
-                    val input = unwrapIfZipped(normUrl, stream).buffered()
-                    if (looksLikeOem(input) || normUrl == Sources.issOemUrl) {
-                        if (ephemerides?.importOem(normUrl, input) == true) {
-                            importedOem = true
-                            importedTypeIds.getOrPut(builtinTypesByUrl[normUrl] ?: customSourceType) {
-                                mutableListOf()
-                            }.add(Sources.issCatalogNumber)
-                        } else {
-                            input.close()
-                            sourceStatus[rawUrl] = NetworkResult.PARSE_ERROR
-                        }
-                        emptyList()
-                    } else parseSatelliteStream(normUrl, input)
-                }.orEmpty()
-            } else {
-                result.stream?.close()
-                emptyList()
+            var sourceIsOem = normUrl == Sources.issOemUrl
+            var sourceOemImported = false
+            val entries = readSource(rawUrl, result, emptyCode = {
+                when {
+                    sourceOemImported -> result.code
+                    sourceIsOem -> NetworkResult.PARSE_ERROR
+                    else -> 422
+                }
+            }) { stream ->
+                val input = unwrapIfZipped(normUrl, stream).buffered()
+                sourceIsOem = sourceIsOem || looksLikeOem(input)
+                if (sourceIsOem) {
+                    sourceOemImported = ephemerides?.importOem(normUrl, input) == true
+                    if (sourceOemImported) {
+                        importedOem = true
+                        importedTypeIds.getOrPut(builtinTypesByUrl[normUrl] ?: customSourceType) {
+                            mutableListOf()
+                        }.add(Sources.issCatalogNumber)
+                    }
+                    emptyList()
+                } else parseSatelliteStream(normUrl, input)
             }
             val type = builtinTypesByUrl[normUrl] ?: customSourceType
+            // Keep the last good classification on HTTP errors and empty/invalid feeds.
+            // Replacing it with an empty list hides otherwise stored satellites.
             if (entries.isNotEmpty()) {
                 importedTypeIds.getOrPut(type) { mutableListOf() }.addAll(entries.map { it.catnum })
             }
+            if (entries.isEmpty() && !sourceOemImported) needsSatelliteBackup = true
             entries
+        }.toMutableList()
+        if (settings.satelliteBackupEnabled && needsSatelliteBackup) {
+            val backup = fetchBackup(Sources.authskinSatelliteDataUrls.values, tleUrls.map { it.second }.toSet()) { url, stream ->
+                parseSatelliteStream(url, stream)
+            }
+            if (backup.isNotEmpty()) {
+                parsedPerSource.add(backup)
+                importedTypeIds.getOrPut(customSourceType) { mutableListOf() }.addAll(backup.map { it.catnum })
+            }
         }
-        settingsRepo.updateDataSourcesStatus(sourceStatus)
         importedTypeIds.forEach { (type, ids) -> settingsRepo.setSatelliteTypeIds(type, ids.distinct()) }
         // A partial or invalid transceiver download is NOT a complete snapshot.
         // Upsert healthy feeds without deleting radios from the failed sources.
@@ -160,16 +175,17 @@ class DatabaseRepo(
         // source returned valid, non-empty data. Custom records are never pruned.
         val radioSnapshots = radioResults.map { (rawUrl, result) ->
             val normUrl = normalizeUrl(rawUrl)
-            val rows = if (result.code in 200..299) {
-                result.stream?.let { dataParser.parseJSONStream(unwrapIfZipped(normUrl, it)) }.orEmpty()
-                    .filter { it.uuid.isNotBlank() }
-            } else {
-                result.stream?.close()
-                emptyList()
+            val rows = readSource(rawUrl, result) {
+                dataParser.parseJSONStream(unwrapIfZipped(normUrl, it)).filter { radio -> radio.uuid.isNotBlank() }
             }
             (result.code in 200..299 && rows.isNotEmpty()) to rows
         }
-        val importedRadios = radioSnapshots.flatMap { it.second }.distinctBy { it.uuid }
+        val backupRadios = if (settings.transceiverBackupEnabled && radioSnapshots.any { !it.first }) {
+            fetchBackup(Sources.authskinTransceiversDataUrls.values, radioUrls.map { it.second }.toSet()) { _, stream ->
+                dataParser.parseJSONStream(stream, activeOnly = true).filter { it.uuid.isNotBlank() }
+            }
+        } else emptyList()
+        val importedRadios = (radioSnapshots.flatMap { it.second } + backupRadios).distinctBy { it.uuid }
         val completeRadioSnapshot = radioSnapshots.isNotEmpty() && radioSnapshots.all { it.first }
         if (importedRadios.isNotEmpty()) {
             if (completeRadioSnapshot) localSource.deleteManagedRadios()
@@ -192,6 +208,42 @@ class DatabaseRepo(
         localSource.deleteEntries()
         localSource.deleteRadios()
         publishDatabaseContentChanged(0L)
+    }
+
+    /** A failed or empty response is not a successful update, even with HTTP 200. */
+    private suspend fun <T> readSource(
+        rawUrl: String,
+        result: NetworkResult,
+        emptyCode: () -> Int = { 422 },
+        parse: suspend (InputStream) -> List<T>
+    ): List<T> {
+        val rows = try {
+            result.stream?.use { stream ->
+                if (result.code in 200..299) parse(stream) else emptyList()
+            }.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val code = if (result.code in 200..299 && rows.isEmpty()) emptyCode() else result.code
+        settingsRepo.updateDataSourcesStatus(settingsRepo.dataSourcesStatus.value + (rawUrl to code))
+        return rows
+    }
+
+    /** Try the three mirrors in order, stopping at the first usable response. */
+    private suspend fun <T> fetchBackup(
+        urls: Collection<String>,
+        alreadyRequested: Set<String>,
+        parse: suspend (String, InputStream) -> List<T>
+    ): List<T> {
+        for (url in urls) {
+            if (url in alreadyRequested) continue
+            val result = remoteSource.getNetworkStream(url, 10_000L)
+            val rows = readSource(url, result) { parse(url, it) }
+            if (rows.isNotEmpty()) return rows
+        }
+        return emptyList()
     }
 
     private fun normalizeUrl(url: String): String =

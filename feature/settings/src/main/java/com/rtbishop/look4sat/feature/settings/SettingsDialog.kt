@@ -559,7 +559,7 @@ private fun TransceiversDialogPreview() {
             onImportTle = {},
             onImportTransceivers = {},
             onDismiss = {},
-            onSave = { _, _, _, _ -> }
+            onSave = { _, _, _, _, _, _ -> }
         )
     }
 }
@@ -574,7 +574,9 @@ fun DataSourcesDialog(
     onImportTle: () -> Unit,
     onImportTransceivers: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (List<String>, List<String>, List<Boolean>, List<Boolean>) -> Unit
+    satelliteBackupEnabled: Boolean = true,
+    transceiverBackupEnabled: Boolean = true,
+    onSave: (List<String>, List<String>, List<Boolean>, List<Boolean>, Boolean, Boolean) -> Unit
 ) {
     val padding = LocalSpacing.current.large
     // Stable Long IDs avoid key collisions when several entries are empty or duplicated.
@@ -595,7 +597,11 @@ fun DataSourcesDialog(
             txUrls.forEachIndexed { i, (id, _) -> this[id] = transceiversEnabled.getOrElse(i) { true } }
         }
     }
+    var satBackup by rememberSaveable { mutableStateOf(satelliteBackupEnabled) }
+    var txBackup by rememberSaveable { mutableStateOf(transceiverBackupEnabled) }
     val onRestoreDefaults = {
+        satBackup = true
+        txBackup = true
         val satDefaults = Sources.satelliteDataUrls.values.filter { it.isNotBlank() }
         val txDefaults = Sources.transceiversDataUrls.values.filter { it.isNotBlank() }
         nextId.longValue = (satDefaults.size + txDefaults.size).toLong()
@@ -617,7 +623,8 @@ fun DataSourcesDialog(
             satFiltered.map { it.second.trim() },
             txFiltered.map { it.second.trim() },
             satFiltered.map { satEnabled[it.first] ?: true },
-            txFiltered.map { txEnabled[it.first] ?: true }
+            txFiltered.map { txEnabled[it.first] ?: true },
+            satBackup, txBackup
         )
         onDismiss()
     }
@@ -673,6 +680,13 @@ fun DataSourcesDialog(
                 onRemove = { i -> satUrls.removeAt(i) },
                 onUrlChange = { i, v -> satUrls[i] = satUrls[i].first to v }
             )
+            item {
+                BackupSourceSettings(
+                    title = stringResource(R.string.prefs_satellite_backup_title),
+                    enabled = satBackup, onEnabled = { satBackup = it },
+                    urls = Sources.authskinSatelliteDataUrls, statusCodes = statusCodes
+                )
+            }
             sourceSection(
                 sectionKey = "tx",
                 labelResId = R.string.prefs_data_sources_transceivers_label,
@@ -688,6 +702,43 @@ fun DataSourcesDialog(
                 onRemove = { i -> txUrls.removeAt(i) },
                 onUrlChange = { i, v -> txUrls[i] = txUrls[i].first to v }
             )
+            item {
+                BackupSourceSettings(
+                    title = stringResource(R.string.prefs_transceiver_backup_title),
+                    enabled = txBackup, onEnabled = { txBackup = it },
+                    urls = Sources.authskinTransceiversDataUrls, statusCodes = statusCodes
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupSourceSettings(
+    title: String,
+    enabled: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    urls: Map<String, String>,
+    statusCodes: Map<String, Int>
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Switch(checked = enabled, onCheckedChange = onEnabled)
+        }
+        if (enabled) {
+            urls.forEach { (name, url) ->
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(name, style = MaterialTheme.typography.bodySmall)
+                    val code = statusCodes[url]
+                    Text(
+                        code?.let { statusLabel(it) } ?: stringResource(R.string.prefs_backup_standby),
+                        color = code?.let { statusColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
         }
     }
 }

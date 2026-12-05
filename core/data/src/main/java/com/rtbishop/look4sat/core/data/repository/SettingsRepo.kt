@@ -205,6 +205,8 @@ class SettingsRepo(
     private val keySatnogsTleSourceMigration = "satnogsTleSourceMigration"
     private val keyAutoTleSourceMigration = "autoTleSourceMigration"
     private val keyIssOemSourceMigration = "issOemSourceMigration"
+    private val keySatelliteBackupEnabled = "satelliteBackupEnabled"
+    private val keyTransceiverBackupEnabled = "transceiverBackupEnabled"
     private val separatorComma = ","
     private val separatorUrl = "\n"
     private val legacyCelestrakSatnogsUrl =
@@ -1337,6 +1339,8 @@ class SettingsRepo(
             putBoolean(keySatnogsTleSourceMigration, true)
             putBoolean(keyAutoTleSourceMigration, true)
             putBoolean(keyIssOemSourceMigration, true)
+            putBoolean(keySatelliteBackupEnabled, normalized.satelliteBackupEnabled)
+            putBoolean(keyTransceiverBackupEnabled, normalized.transceiverBackupEnabled)
         }
         _dataSourcesSettings.value = normalized
     }
@@ -1355,7 +1359,9 @@ class SettingsRepo(
             legacyUrlKey = keyTransceiversUrl
         ),
         satelliteEnabled = readEnabledFlags(keySatelliteEnabled),
-        transceiversEnabled = readEnabledFlags(keyTransceiversEnabled)
+        transceiversEnabled = readEnabledFlags(keyTransceiversEnabled),
+        satelliteBackupEnabled = preferences.getBoolean(keySatelliteBackupEnabled, true),
+        transceiverBackupEnabled = preferences.getBoolean(keyTransceiverBackupEnabled, true)
     )
 
     /** Read the persisted per-source enabled flags (empty when never stored). */

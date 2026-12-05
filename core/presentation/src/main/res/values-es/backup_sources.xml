@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prefs_satellite_backup_title">Fuentes orbitales de respaldo automáticas</string>
+    <string name="prefs_transceiver_backup_title">Fuentes de transpondedores de respaldo automáticas</string>
+    <string name="prefs_backup_standby">En espera</string>
+</resources>

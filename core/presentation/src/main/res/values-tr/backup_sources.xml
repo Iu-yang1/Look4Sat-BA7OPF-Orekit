@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prefs_satellite_backup_title">Otomatik yedek yörünge kaynakları</string>
+    <string name="prefs_transceiver_backup_title">Otomatik yedek transponder kaynakları</string>
+    <string name="prefs_backup_standby">Beklemede</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prefs_satellite_backup_title">ස්වයංක්‍රීය උපස්ථ කක්ෂීය දත්ත මූලාශ්‍ර</string>
+    <string name="prefs_transceiver_backup_title">ස්වයංක්‍රීය උපස්ථ ට්‍රාන්ස්පොන්ඩර් දත්ත මූලාශ්‍ර</string>
+    <string name="prefs_backup_standby">සූදානමින්</string>
+</resources>

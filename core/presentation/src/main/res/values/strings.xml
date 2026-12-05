@@ -1138,4 +1138,7 @@
     <string name="rc_kenwood_credentials_required">Enter valid Kenwood LAN credentials</string>
     <string name="rc_ptt_line_active">PTT line active</string>
     <string name="rc_ptt_vox_active">VOX audio keying</string>
+    <string name="prefs_satellite_backup_title">Automatic backup orbit sources</string>
+    <string name="prefs_transceiver_backup_title">Automatic backup transceiver sources</string>
+    <string name="prefs_backup_standby">Standby</string>
 </resources>

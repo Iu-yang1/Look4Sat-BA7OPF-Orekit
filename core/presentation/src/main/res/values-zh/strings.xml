@@ -1090,4 +1090,7 @@
     <string name="rc_kenwood_credentials_required">请输入有效的 Kenwood 局域网凭据</string>
     <string name="rc_ptt_line_active">PTT 控制线已启用</string>
     <string name="rc_ptt_vox_active">VOX 音频键控</string>
+    <string name="prefs_satellite_backup_title">自动备用星历源</string>
+    <string name="prefs_transceiver_backup_title">自动备用转发器源</string>
+    <string name="prefs_backup_standby">待命</string>
 </resources>

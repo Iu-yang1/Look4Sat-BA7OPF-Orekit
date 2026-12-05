@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prefs_satellite_backup_title">Резервні джерела орбітальних даних</string>
+    <string name="prefs_transceiver_backup_title">Резервні джерела даних транспондерів</string>
+    <string name="prefs_backup_standby">Очікування</string>
+</resources>
