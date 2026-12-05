@@ -143,6 +143,32 @@ jobs:
             ~/.cargo/git
           key: ft4-rust-1.98.1-${{ runner.os }}-${{ hashFiles('core/ft4-native/rust/Cargo.lock') }}
 
+      - name: Install host Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1-x86_64-pc-windows-gnu --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Host Rust toolchain installation failed' }
+
+      - uses: msys2/setup-msys2@v2
+        id: host-tools
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Run unified release checks before signing
+        shell: pwsh
+        run: ./tools/check-release.ps1 -GnuBin '${{ steps.host-tools.outputs.msys2-location }}/ucrt64/bin'
+
+      - name: Preserve unified check results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-check-results
+          path: |
+            build/release-checks/verification.json
+            build/release-checks/*.log
+            **/build/test-results/**/*.xml
+
       - name: Prepare release signing
         shell: pwsh
         env:
@@ -166,7 +192,7 @@ jobs:
 
       - name: Assemble signed artifacts
         shell: pwsh
-        run: ./gradlew.bat --no-daemon assembleRelease bundleRelease
+        run: ./gradlew.bat --no-daemon assembleRelease bundleRelease :app:lintRelease
 
       - name: Collect release artifacts
         shell: pwsh
