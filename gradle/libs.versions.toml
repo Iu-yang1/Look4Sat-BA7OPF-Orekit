@@ -1,8 +1,8 @@
 [versions]
 #noinspection UnusedVersionCatalogEntry
-appVersionCode = "645"
+appVersionCode = "646"
 #noinspection UnusedVersionCatalogEntry
-appVersionName = "4.4.8-ba7opf-orekit.15.11"
+appVersionName = "4.4.8-ba7opf-orekit.15.12"
 #noinspection UnusedVersionCatalogEntry
 compileSdk = "37"
 #noinspection UnusedVersionCatalogEntry
