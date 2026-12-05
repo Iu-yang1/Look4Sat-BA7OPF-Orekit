@@ -515,11 +515,14 @@ class DatabaseRepoTest {
 private class FakeRemoteSource : IRemoteSource {
     val fileStreams: MutableMap<String, () -> InputStream> = mutableMapOf()
     val networkStreams: MutableMap<String, () -> InputStream> = mutableMapOf()
+    val requestedUrls = mutableListOf<String>()
 
     override suspend fun getFileStream(uri: String): InputStream? = fileStreams[uri]?.invoke()
 
-    override suspend fun getNetworkStream(url: String): NetworkResult =
-        networkStreams[url]?.let { NetworkResult(200, it()) } ?: NetworkResult(404, null)
+    override suspend fun getNetworkStream(url: String): NetworkResult {
+        requestedUrls += url
+        return networkStreams[url]?.let { NetworkResult(200, it()) } ?: NetworkResult(404, null)
+    }
 
     override suspend fun getAmSatCatalog(): String? = null
 
