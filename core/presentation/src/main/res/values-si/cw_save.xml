@@ -1,0 +1,9 @@
+<resources>
+    <string name="cw_save_to_radio">ගුවන්විදුලියට සුරකින්න</string>
+    <string name="cw_save_upgrade">CW සැකසුම් සෘජුව සුරැකීමට ගුවන්විදුලියේ ස්ථිරාංග යාවත්කාලීන කරන්න.</string>
+    <string name="cw_save_busy">සුරකිමින් සහ තහවුරු කරමින්…</string>
+    <string name="cw_save_done">ගුවන්විදුලියට සුරකින ලදී.</string>
+    <string name="cw_save_failed">සුරැකීම තහවුරු නොවීය. නැවත සම්බන්ධ කර සැකසුම් පරීක්ෂා කරන්න.</string>
+    <string name="cw_options_unavailable">CW සැකසුම් කියවීමට ගුවන්විදුලිය සම්බන්ධ කරන්න.</string>
+    <string name="rc_cw_save_on_radio">ගුවන්විදුලියේ වත්මන් පැතිකඩට සෘජුව සුරකින්න.</string>
+</resources>

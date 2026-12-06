@@ -15,6 +15,66 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class L4sControllerTest {
+    @Test fun lostOptionalRepliesCannotConsumeFirmwareHeartbeatBudget()=runTest {
+        for(lostCommand in listOf(L4sProtocol.CW_OPTIONS,L4sProtocol.EPHEMERIS)) {
+            val base=ScriptedL4sTransport(extensions=true,offline=true)
+            base.readChunkSize=1024
+            base.rejectClock=true
+            var muted=false
+            var currentCommand=0
+            val heartbeats=mutableListOf<Long>()
+            val lostSequences=mutableListOf<Int>()
+            val link=object:RadioTransport by base {
+                override suspend fun write(bytes:ByteArray):Boolean {
+                    val body=L4sProtocol.Decoder().feed(bytes).single()
+                    currentCommand=L4sProtocol.u16(body,0)
+                    if(currentCommand==L4sProtocol.KEEPALIVE) heartbeats+=testScheduler.currentTime
+                    if(muted && currentCommand==lostCommand) lostSequences+=L4sProtocol.u16(body,6)
+                    return base.write(bytes)
+                }
+                override suspend fun readAvailable(maxBytes:Int):ByteArray {
+                    val bytes=base.readAvailable(maxBytes)
+                    return if(muted && currentCommand==lostCommand) byteArrayOf() else bytes
+                }
+            }
+            val radio=L4sController(link,backgroundScope,StandardTestDispatcher(testScheduler),
+                monotonicNow={testScheduler.currentTime})
+            assertTrue(radio.connect())
+            muted=true
+            advanceTimeBy(4000);runCurrent()
+            assertTrue(radio.isConnected)
+            assertTrue(lostSequences.size>=2)
+            assertEquals(lostSequences[0],lostSequences[1])
+            assertTrue(heartbeats.zipWithNext().all {(a,b)->b-a<=550})
+            assertEquals(0,base.cwStarts)
+            radio.disconnect()
+        }
+    }
+
+    @Test fun slowHeartbeatSkipsOptionalReadsAndImmediatelyRenewsBeforeNextCycle()=runTest {
+        val base=ScriptedL4sTransport(nativeSettings=true,extensions=true)
+        base.readChunkSize=1024
+        var slow=true
+        val commands=mutableListOf<Pair<Int,Long>>()
+        val link=object:RadioTransport by base {
+            override suspend fun write(bytes:ByteArray):Boolean {
+                val command=L4sProtocol.u16(L4sProtocol.Decoder().feed(bytes).single(),0)
+                commands+=command to testScheduler.currentTime
+                if(slow && command==L4sProtocol.KEEPALIVE) {base.nextReadDelay=550;slow=false}
+                return base.write(bytes)
+            }
+        }
+        val radio=L4sController(link,backgroundScope,StandardTestDispatcher(testScheduler),
+            monotonicNow={testScheduler.currentTime})
+        assertTrue(radio.connect())
+        commands.clear()
+        advanceTimeBy(951);runCurrent()
+        assertEquals(listOf(L4sProtocol.KEEPALIVE,L4sProtocol.KEEPALIVE,L4sProtocol.SETTINGS),commands.map {it.first})
+        assertEquals(550L,commands[1].second-commands[0].second)
+        assertTrue(radio.isConnected)
+        radio.disconnect()
+    }
+
     @Test fun everyNewSessionSynchronizesUtcAndLegacySkipsClock()=runTest {
         val transport=ScriptedL4sTransport(offline=true)
         var utc=1796000000000L
@@ -339,6 +399,65 @@ class L4sControllerTest {
         radio.disconnect()
     }
 
+    @Test fun cwSaveRequiresPermanentCommitAndSurvivesReconnect()=runTest {
+        val transport=ScriptedL4sTransport(profiles=true,extensions=true,persistentCw=true).apply {readChunkSize=1024}
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
+        assertTrue(radio.connect())
+        val options=com.rtbishop.look4sat.core.domain.repository.NativeCwOptions(30,80,5,55,2,10)
+        assertTrue(radio.setNativeCwOptions(options))
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.NativeCwSaveState.SAVED,radio.remoteState.value.nativeCwSaveState)
+        assertTrue(transport.storePolls>=3)
+        assertEquals(options,radio.remoteState.value.nativeCwOptions)
+        assertEquals(2,transport.requests.single {L4sProtocol.u16(it,0)==L4sProtocol.CW_OPTIONS && it.size==19}[12].toInt())
+        assertFalse(transport.commands.contains(L4sProtocol.PTT))
+        radio.disconnect();assertTrue(radio.connect())
+        advanceTimeBy(1100);runCurrent()
+        assertEquals(options,radio.remoteState.value.nativeCwOptions)
+        radio.disconnect()
+    }
+
+    @Test fun oldFirmwareDoesNotSilentlyApplyCwSettingsToRam()=runTest {
+        val transport=ScriptedL4sTransport(profiles=true,extensions=true).apply {readChunkSize=1024}
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
+        assertTrue(radio.connect())
+        assertFalse(radio.setNativeCwOptions(com.rtbishop.look4sat.core.domain.repository.NativeCwOptions()))
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.NativeCwSaveState.REQUIRES_FIRMWARE,radio.remoteState.value.nativeCwSaveState)
+        assertFalse(transport.requests.any {L4sProtocol.u16(it,0)==L4sProtocol.CW_OPTIONS && it.size>13})
+        radio.disconnect()
+    }
+
+    @Test fun failedFlashOrReadbackDoesNotReportCwSaveSuccess()=runTest {
+        for(failFlash in listOf(true,false)) {
+            val transport=ScriptedL4sTransport(profiles=true,extensions=true,persistentCw=true).apply {
+                readChunkSize=1024;flashFails=failFlash;ignoreSavedOptions=!failFlash
+            }
+            val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
+            assertTrue(radio.connect())
+            assertFalse(radio.setNativeCwOptions(com.rtbishop.look4sat.core.domain.repository.NativeCwOptions()))
+            assertEquals(com.rtbishop.look4sat.core.domain.repository.NativeCwSaveState.FAILED,radio.remoteState.value.nativeCwSaveState)
+            assertFalse(transport.commands.contains(L4sProtocol.PTT))
+            radio.disconnect()
+        }
+    }
+
+    @Test fun disconnectFailsQueuedCwAndPreservesFirstWriteFailureWithoutClaimingTxOff()=runTest {
+        val transport=ScriptedL4sTransport().apply {readChunkSize=1024}
+        val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
+        assertTrue(radio.connect());assertTrue(radio.setSplitModes("CW","CW"))
+        assertEquals(FrequencyPairResult.APPLIED,radio.setTrackingFrequencies(435100000,145900000))
+        assertTrue(radio.startCw("TEST",20))
+        transport.failCommand=L4sProtocol.KEEPALIVE;transport.failedWrites=2;transport.replaceFailureAfterRetry=true
+        advanceTimeBy(1000);runCurrent()
+        val remote=radio.remoteState.value
+        assertFalse(remote.connected);assertFalse(remote.transmitStateKnown)
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.CwTransmitState.FAILED,remote.cwState)
+        assertEquals(2,remote.txSource) // Last observation is retained; physical TX is unknown.
+        assertTrue(remote.error!!.contains("bulk OUT result=-1"))
+        assertFalse(remote.error!!.contains("generic closed"))
+        assertEquals(1,transport.cwStarts)
+        radio.disconnect()
+    }
+
     @Test fun settingsReadbackLoadsNativePreferencesAndMenuState()=runTest {
         val transport=ScriptedL4sTransport(nativeSettings=true)
         val radio=L4sController(transport,backgroundScope,StandardTestDispatcher(testScheduler)) {7}
@@ -496,7 +615,8 @@ private class ScriptedL4sTransport(
     private var dropFirstCwReply:Boolean=false,
     private val extensions:Boolean=false,
     private val offline:Boolean=false,
-    private val referenceRevision:Boolean=false
+    private val referenceRevision:Boolean=false,
+    private val persistentCw:Boolean=false
 ):RadioTransport {
     var nextReadDelay=0L
     var readChunkSize=3
@@ -509,7 +629,15 @@ private class ScriptedL4sTransport(
     private var baseTx=145900000L
     private var step=250
     private var profileKey=com.rtbishop.look4sat.core.domain.repository.radioContextKey("test-transponder")
-    override val lastIoFailure get()="mock bulk OUT result=-1 attached=false"
+    var replaceFailureAfterRetry=false
+    override val lastIoFailure get()=if(replaceFailureAfterRetry && failedWrites==0) "generic closed" else "mock bulk OUT result=-1 attached=false"
+    var storePolls=0
+    var flashFails=false
+    var ignoreSavedOptions=false
+    private var savedOptions=byteArrayOf(1,25,70,4,60,0,0,0)
+    private var pendingOptions:ByteArray?=null
+    private var storeGeneration=0L
+    private var storeTransaction=0L
     var dtrOnConnect=false
         private set
     override fun setCdcDtrOnConnect(enabled:Boolean) { dtrOnConnect=enabled }
@@ -550,7 +678,7 @@ private class ScriptedL4sTransport(
             data=ByteArray(42)
             "L4S1".toByteArray().copyInto(data);data[4]=3
             val bits=if(profiles)463 else if(nativeSettings)207 else if(displayContext)79 else 15
-            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0) or (if(referenceRevision)131072 else 0)).toLong());L4sProtocol.put16(data,9,10)
+            L4sProtocol.put32(data,5,(bits or (if(extensions)3072 else 0) or (if(offline)65536 else 0) or (if(referenceRevision)131072 else 0) or (if(persistentCw)262656 else 0)).toLong());L4sProtocol.put16(data,9,10)
             data[11]=92;data[12]=10;data[13]=45;L4sProtocol.put16(data,14,1500)
             L4sProtocol.put32(data,16,18000000);L4sProtocol.put32(data,20,1300000000)
             "mock-v1".toByteArray().copyInto(data,24);data[40]=15;data[41]=9
@@ -602,7 +730,22 @@ private class ScriptedL4sTransport(
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN).long
             data=ByteArray(18).also {it[0]=1;it[3]=if(rejectClock)0 else 1}
         }
-        if(command==L4sProtocol.CW_OPTIONS) data=byteArrayOf(1,25,70,4,60,0,0,0)
+        if(command==L4sProtocol.CW_OPTIONS) {
+            if(p[12]==2.toByte()) {
+                pendingOptions=byteArrayOf(1)+p.copyOfRange(13,19)+byteArrayOf(0)
+                storePolls=0;storeTransaction++;result=1
+                data=storeStatus(1,true)
+            } else data=savedOptions
+        }
+        if(command==L4sProtocol.PROFILE_STORE && persistentCw) {
+            storePolls++
+            val pending=pendingOptions
+            if(pending!=null && storePolls>=3 && !flashFails) {
+                if(!ignoreSavedOptions) savedOptions=pending
+                pendingOptions=null;storeGeneration++;profileGeneration++;pairReady=false
+            }
+            data=storeStatus(if(flashFails)11 else if(pendingOptions!=null)3 else 9,pendingOptions!=null && !flashFails)
+        }
         if(command==L4sProtocol.MACROS) data=ByteArray(10).also {it[0]=1;it[1]=(-1).toByte()}
         val reply=L4sProtocol.body(command or 0x8000,seq,session,data).also { it[5]=result.toByte() }
         val frame=L4sProtocol.frame(reply)
@@ -617,5 +760,12 @@ private class ScriptedL4sTransport(
         val wait=nextReadDelay;nextReadDelay=0
         if(wait>0) kotlinx.coroutines.delay(wait)
         return result
+    }
+
+    private fun storeStatus(phase:Int,busy:Boolean)=ByteArray(23).also {
+        it[0]=1;it[1]=phase.toByte();it[3]=if(flashFails)12 else 0
+        it[4]=if(busy)1 else 0;it[6]=56
+        L4sProtocol.put32(it,8,storeGeneration);L4sProtocol.put32(it,12,storeTransaction)
+        L4sProtocol.put16(it,17,10)
     }
 }

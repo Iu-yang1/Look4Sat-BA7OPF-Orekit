@@ -20,6 +20,41 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Ic705ControllerTest {
+    @Test fun ic820ReceiveOnlyUpdateRejectsSatelliteCouplingInsteadOfRepairingTx() = runTest {
+        val link = ScriptedCivTransport(civAddress = 0x42, trackFrequencyWrites = true,
+            ic820BandAccess = true, rejectDirectSubAccess = true,
+            initialMainFrequency = 145_900_000L, initialSubFrequency = 435_100_000L,
+            coupleBandFrequencyWrites = true)
+        val radio = Ic705Controller(null, "USB", 0x42, link, IcomCivVariant.IC820)
+        assertTrue(radio.connect())
+        assertTrue(radio.prepareSatelliteBands(435_100_000L, 145_900_000L))
+        link.payloads.clear()
+        assertEquals(FrequencyPairResult.FAILED, radio.setTrackingFrequencies(435_100_100L, null))
+        assertEquals(1, link.payloads.count { it.startsWith("05:") })
+        assertFalse(link.payloads.any { it.startsWith("1C:") })
+        assertEquals("07:D1", link.payloads.last())
+        radio.disconnect()
+    }
+
+    @Test fun ic820LegacyReceiveUpdatesDoNotWriteTheMainUplinkOrKeyPtt() = runTest {
+        for ((rx, tx) in listOf(435_100_000L to 145_900_000L, 145_900_000L to 435_100_000L)) {
+            val link = ScriptedCivTransport(civAddress = 0x42, trackFrequencyWrites = true,
+                ic820BandAccess = true, rejectDirectSubAccess = true,
+                initialMainFrequency = tx, initialSubFrequency = rx,
+                rejectCrossBandFrequencyWrites = true)
+            val radio = Ic705Controller(null, "USB", 0x42, link, IcomCivVariant.IC820)
+            assertTrue(radio.connect())
+            assertTrue(radio.prepareSatelliteBands(rx, tx))
+            link.payloads.clear()
+            assertEquals(FrequencyPairResult.APPLIED, radio.setTrackingFrequencies(rx + 100L, null))
+            assertEquals(1, link.payloads.count { it.startsWith("05:") })
+            assertEquals(tx, radio.readTxVfoFrequency())
+            assertEquals(rx + 100L, radio.readWorkingFrequency())
+            assertFalse(link.payloads.any { it.startsWith("1C:") || it == "07:01" })
+            radio.disconnect()
+        }
+    }
+
     @Test fun ic820ExpiredSubWriteRestoresMainAndNextSlotCanVerifyAgain() = runTest {
         var now = 6_000L
         var slowWrite = false

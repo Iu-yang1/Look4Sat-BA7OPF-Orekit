@@ -9,7 +9,19 @@
  */
 package com.rtbishop.look4sat.core.domain.utility
 
-import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/** The nominal reference and the CAT frequency written together, before any later Doppler change. */
+data class DialFrequencyReference(val nominalHz: Long, val commandedHz: Long) {
+    fun nominalFor(observedHz: Long): Long? {
+        if (nominalHz <= 0L || commandedHz <= 0L || observedHz <= 0L ||
+            !DialFollowPolicy.isSameOperatingBand(commandedHz, observedHz)) return null
+        val nominal = nominalHz.toDouble() +
+            (observedHz - commandedHz).toDouble() * nominalHz.toDouble() / commandedHz
+        return nominal.takeIf { it.isFinite() && it > 0.0 && it < Long.MAX_VALUE.toDouble() }
+            ?.roundToLong()
+    }
+}
 
 enum class DialLeg {
     TX,
@@ -57,9 +69,12 @@ object DialFollowPolicy {
         }
 
         val sameCandidate = state.activeLeg == leg &&
+            state.stableSinceMillis?.let { nowMillis >= it } == true &&
             state.candidateFrequencyHz?.let { absDifference(observedFrequencyHz, it) < deadbandHz } == true
         val nextState = if (sameCandidate) {
-            state.copy(candidateFrequencyHz = observedFrequencyHz)
+            // Compare with the start of the quiet window: successive small knob
+            // movements must not look like a stationary dial indefinitely.
+            state
         } else {
             DialFollowState(
                 activeLeg = leg,

@@ -386,6 +386,13 @@ class SettingsViewModel(
                 else showToast("Stop transmitting before changing CAT settings")
             }
             SettingsAction.DisconnectRadio -> viewModelScope.launch { radioTrackingService.disconnectRadios() }
+            is SettingsAction.SaveHandsetCwOptions -> radioTrackingService.setNativeCwOptions(action.options)
+            SettingsAction.SyncHandsetCwPresets -> radioTrackingService.syncHandsetCwPresets()
+            SettingsAction.CancelHandsetCwSync -> radioTrackingService.cancelHandsetCwSync()
+            SettingsAction.SyncHandsetEphemeris -> radioTrackingService.state.value.currentPass?.let {
+                radioTrackingService.syncOfflineEphemeris(it,settingsRepo.stationPosition.value)
+            }
+            SettingsAction.CancelHandsetEphemeris -> radioTrackingService.cancelOfflineEphemerisSync()
             is SettingsAction.UpdateRotatorControl -> settingsRepo.updateRotatorSettings(action.settings)
             SettingsAction.ConnectRotator -> viewModelScope.launch { rotatorTrackingService.connect() }
             SettingsAction.DisconnectRotator -> viewModelScope.launch {

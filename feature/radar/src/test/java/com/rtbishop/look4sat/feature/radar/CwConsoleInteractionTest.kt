@@ -40,7 +40,8 @@ class CwConsoleInteractionTest {
         } as T
 
     private fun openConsole(dark: Boolean = true, fontScale: Float = 1f,
-        presets:List<String> = CwTransmitPresets.defaults) {
+        presets:List<String> = CwTransmitPresets.defaults, connected:Boolean=true,
+        persistentCw:Boolean=true): androidx.compose.runtime.MutableState<RadarState> {
         val qso = stub<IQsoRepository> { if (it == "getRecords") MutableStateFlow<List<QsoRecord>>(emptyList()) else null }
         val lotw = stub<ILoTWUploadRepository> { if (it == "satelliteCatalog") emptyList<String>() else null }
         val upload = stub<IWavelogUploadRepository> { null }
@@ -57,8 +58,9 @@ class CwConsoleInteractionTest {
         val state = mutableStateOf(RadarState(cwConsole = CwConsoleState(draft = CwConsoleDraft(myCallsign = "BA7OPF")),
             radioControl = RadioControlSubState(cwPresets=presets,
             remoteRadio = RemoteRadioState(capabilities = RemoteRadioCapabilities(10,92,10,45,1500,
-                18000000,1300000000,15,9,true,true,true,true,false,false,cwOptions = true,handsetMacros = true),
-                nativeCwOptions = NativeCwOptions(), connected = true, transmitStateKnown = true))))
+                18000000,1300000000,15,9,true,true,true,true,false,false,cwOptions = true,handsetMacros = true,
+                persistentCwOptions=persistentCw),
+                nativeCwOptions = NativeCwOptions(), connected = connected, transmitStateKnown = connected))))
         compose.setContent {
             MainTheme(isDarkTheme = dark) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -76,9 +78,46 @@ class CwConsoleInteractionTest {
                 }
             }
         }
+        return state
     }
 
     @After fun close() { compose.runOnIdle { viewModel?.viewModelScope?.cancel() } }
+
+    @Test fun cwSettingsRemainVisibleAndInspectableAfterDisconnect() {
+        openConsole(connected=false)
+        compose.onNodeWithText("CW settings").assertIsEnabled().performClick()
+        compose.onNodeWithText("Save to radio").assertIsNotEnabled()
+        compose.onNodeWithText("Save directly to the current radio profile.").assertExists()
+        compose.runOnIdle {assertTrue(actions.none {it is RadarAction.SetNativeCwOptions})}
+    }
+
+    @Test fun oldFirmwareExplainsUpgradeInsteadOfOfferingRamOnlySave() {
+        openConsole(persistentCw=false)
+        compose.onNodeWithText("CW settings").performClick()
+        compose.onNodeWithText("Update the radio firmware to save CW settings directly.").assertExists()
+        compose.onNodeWithText("Save to radio").assertIsNotEnabled()
+    }
+
+    @Test fun saveKeepsDialogOpenAndShowsCompletionOnlyAfterRadioConfirmation() {
+        val state=openConsole()
+        compose.onNodeWithText("CW settings").performClick()
+        compose.onNodeWithText("Save to radio").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(1,actions.filterIsInstance<RadarAction.SetNativeCwOptions>().size)
+            val control=state.value.radioControl
+            state.value=state.value.copy(radioControl=control.copy(remoteRadio=control.remoteRadio!!.copy(
+                nativeCwSaveState=NativeCwSaveState.SAVING)))
+        }
+        compose.onNodeWithText("Saving and verifying…").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Save to radio").assertIsNotEnabled()
+        compose.onNodeWithText("Saved to radio.").assertDoesNotExist()
+        compose.runOnIdle {
+            val control=state.value.radioControl
+            state.value=state.value.copy(radioControl=control.copy(remoteRadio=control.remoteRadio!!.copy(
+                nativeCwSaveState=NativeCwSaveState.SAVED)))
+        }
+        compose.onNodeWithText("Saved to radio.").performScrollTo().assertIsDisplayed()
+    }
 
     @Test fun longPressEveryPresetOpensEditorAndCancelDoesNotSend() {
         openConsole()

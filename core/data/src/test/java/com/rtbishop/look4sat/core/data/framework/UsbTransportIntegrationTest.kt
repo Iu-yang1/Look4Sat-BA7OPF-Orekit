@@ -93,6 +93,10 @@ class UsbTransportIntegrationTest {
         ScriptedUsbConnection.failWrites = true
         assertFalse(radio.write(byteArrayOf(0xfe.toByte(), 0xfd.toByte())))
         assertFalse(radio.isConnected)
+        val firstFailure=radio.lastIoFailure
+        assertTrue(checkNotNull(firstFailure).contains("bulk OUT result=-1"))
+        assertFalse(radio.write(byteArrayOf(0xfe.toByte(), 0xfd.toByte())))
+        assertEquals(firstFailure,radio.lastIoFailure)
         assertEquals(1, ScriptedUsbConnection.writeCalls)
     }
 

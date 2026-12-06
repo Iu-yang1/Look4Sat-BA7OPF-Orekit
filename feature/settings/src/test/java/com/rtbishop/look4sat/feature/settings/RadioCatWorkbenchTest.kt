@@ -29,6 +29,27 @@ class RadioCatWorkbenchTest {
     private val initial = RadioControlSettings(true, RadioControlSettings.MODEL_ICOM_IC705,
         "00:11:22:33:44:55", "", "IC-705", "", 19200, splitMode = true)
 
+    @Test fun handsetToolsStayInTheCatSheetAndPreserveOfflineDraftOnBackAndRotation() {
+        val app=ApplicationProvider.getApplicationContext<Application>()
+        val restoration=StateRestorationTester(compose)
+        val actions=mutableListOf<SettingsAction>()
+        val settings=initial.copy(radioModel=RadioControlSettings.MODEL_QUANSHENG_UVK1,
+            catTransport=RadioControlSettings.TRANSPORT_USB)
+        restoration.setContent {MainTheme {RadioControlDialog(settings,{}, {},onHandsetAction=actions::add)}}
+        compose.onNodeWithText("More parameters").performClick()
+        compose.onNodeWithText("Handset settings").performScrollTo().performClick()
+        val step=app.getString(com.rtbishop.look4sat.core.presentation.R.string.rc_l4s_step)
+        compose.onNodeWithText(step).performScrollTo().performTextReplacement("1000")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Handset settings").assertIsDisplayed()
+        compose.onNodeWithText("1000").assertExists()
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("More parameters").assertIsDisplayed()
+        compose.onNodeWithText("Handset settings").performScrollTo().performClick()
+        compose.onNodeWithText("1000").assertExists()
+        compose.runOnIdle {assertTrue("Opening settings must not trigger radio writes",actions.isEmpty())}
+    }
+
     @Test fun sectionHeadingKeepsSpaceBelowFixedTabs() {
         compose.setContent { MainTheme { RadioControlDialog(initial, {}, {}) } }
         val tab = compose.onNodeWithText("Radio", substring = false).getBoundsInRoot()

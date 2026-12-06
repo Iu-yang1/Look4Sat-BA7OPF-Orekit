@@ -1,0 +1,8 @@
+<resources>
+    <string name="cw_save_to_radio">儲存至電台</string>
+    <string name="cw_save_upgrade">請更新電台韌體，以直接儲存 CW 參數。</string>
+    <string name="cw_save_busy">正在寫入並驗證…</string>
+    <string name="cw_save_done">已儲存至電台。</string>
+    <string name="cw_save_failed">未確認儲存成功，請重新連線並核對電台參數。</string>
+    <string name="cw_options_unavailable">請連接電台以讀取 CW 參數。</string>
+</resources>

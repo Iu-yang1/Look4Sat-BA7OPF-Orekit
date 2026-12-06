@@ -188,6 +188,11 @@ sealed interface SettingsAction {
     data class UpdateRadioControl(val settings: RadioControlSettings) : SettingsAction
     data class ConnectRadio(val settings: RadioControlSettings) : SettingsAction
     data object DisconnectRadio : SettingsAction
+    data class SaveHandsetCwOptions(val options: com.rtbishop.look4sat.core.domain.repository.NativeCwOptions) : SettingsAction
+    data object SyncHandsetCwPresets : SettingsAction
+    data object CancelHandsetCwSync : SettingsAction
+    data object SyncHandsetEphemeris : SettingsAction
+    data object CancelHandsetEphemeris : SettingsAction
     data class UpdateRotatorControl(val settings: RotatorSettings) : SettingsAction
     data object ConnectRotator : SettingsAction
     data object DisconnectRotator : SettingsAction

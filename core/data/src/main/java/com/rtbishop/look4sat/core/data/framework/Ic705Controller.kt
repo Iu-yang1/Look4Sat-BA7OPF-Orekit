@@ -482,6 +482,7 @@ class Ic705Controller(
                 if (subSelected) readFrequencyLocked() else null
             } finally {
                 restored = withContext(NonCancellable + Ft4CatBudget.cleanup) { sendAndWaitAck(main) }
+                if (!restored) dropLegacyConnection("Could not restore IC-820 MAIN after dial readback")
             }
             observed.takeIf { restored }
         } else {
@@ -812,7 +813,9 @@ class Ic705Controller(
                         if (targetMain == null) {
                             failedStage = "missing-original-main"
                         } else {
-                            step("write-final-main", IcomCivProtocol.buildSetFreqCommand(targetMain))
+                            // A receive-only update must not rewrite or "repair" the
+                            // uplink. Detect SATL coupling through readback instead.
+                            if (txHz != null) step("write-final-main", IcomCivProtocol.buildSetFreqCommand(targetMain))
                             if (failedStage == null) {
                                 finalMain = readFrequencyLocked()
                                 if (finalMain != targetMain) failedStage = "read-final-main"

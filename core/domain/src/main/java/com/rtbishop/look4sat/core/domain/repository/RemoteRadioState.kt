@@ -3,6 +3,8 @@ package com.rtbishop.look4sat.core.domain.repository
 enum class FrequencyPairResult { UNSUPPORTED, APPLIED, HELD, FAILED }
 enum class RadioTransmitOwner { NONE, VOICE, CW, FT4 }
 enum class CwTransmitState { IDLE, QUEUED, SENDING, DONE, CANCELLED, FAILED }
+enum class NativeCwSaveState { IDLE, SAVING, SAVED, FAILED, REQUIRES_FIRMWARE }
+enum class ReferenceSaveState { IDLE, PHONE, SAVING, RADIO, FAILED, REQUIRES_FIRMWARE }
 
 data class RemoteRadioCapabilities(
     val frequencyStepHz: Long,
@@ -29,7 +31,9 @@ data class RemoteRadioCapabilities(
     val passClock: Boolean = false,
     val handsetMacroSlots: Int = 8,
     val offlineEphemeris: Boolean = false,
-    val referenceRevision: Boolean = false
+    val referenceRevision: Boolean = false,
+    val persistentCwOptions: Boolean = false,
+    val persistentBaseFrequencies: Boolean = false
 )
 
 data class RadioTrackingDisplay(val satelliteName: String, val azimuthDegrees: Double, val elevationDegrees: Double,
@@ -124,6 +128,8 @@ data class RemoteRadioState(
     val nativeCwOptions: NativeCwOptions? = null,
     val handsetMacroStatus: HandsetMacroStatus? = null,
     val offlineEphemerisStatus: OfflineEphemerisStatus? = null,
+    val nativeCwSaveState: NativeCwSaveState = NativeCwSaveState.IDLE,
+    val nativeProfileSaving: Boolean = false,
 )
 
 object CwTransmitText {

@@ -368,6 +368,7 @@ private fun SettingsScreen(
             onConnect = { onAction(SettingsAction.ConnectRadio(it)) },
             onDisconnect = { onAction(SettingsAction.DisconnectRadio) },
             radioAudioSession=radioAudioSession,
+            onHandsetAction=onAction,
             audioSettingsForModel=audioSettingsForModel
         )
     }

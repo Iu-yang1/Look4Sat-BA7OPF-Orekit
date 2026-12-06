@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handset_settings">Ajustes del portátil</string>
+    <string name="handset_tracking_parameters">Parámetros de seguimiento</string>
+    <string name="handset_ephemeris">Pases precalculados</string>
+    <string name="handset_select_satellite">Selecciona primero un satélite y un transpondedor en la página de seguimiento.</string>
+    <string name="reference_save_policy">Se guarda en el teléfono. Conecta y selecciona el satélite correspondiente para guardar automáticamente en la radio.</string>
+    <string name="reference_saved_phone">Guardado en el teléfono</string>
+    <string name="reference_saving_radio">Guardado en el teléfono; guardando en la radio…</string>
+    <string name="reference_saved_radio">Guardado en el teléfono y en la radio</string>
+    <string name="reference_radio_failed">Guardado en el teléfono. Falló el guardado en la radio; guarda de nuevo para reintentar.</string>
+    <string name="reference_radio_upgrade">Guardado en el teléfono. Actualiza el firmware de la radio para guardar en su perfil de satélite.</string>
+</resources>

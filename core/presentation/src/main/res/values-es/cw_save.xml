@@ -1,0 +1,9 @@
+<resources>
+    <string name="cw_save_to_radio">Guardar en la radio</string>
+    <string name="cw_save_upgrade">Actualiza el firmware de la radio para guardar los ajustes CW directamente.</string>
+    <string name="cw_save_busy">Guardando y verificando…</string>
+    <string name="cw_save_done">Guardado en la radio.</string>
+    <string name="cw_save_failed">No se confirmó el guardado. Reconecta y comprueba los ajustes de la radio.</string>
+    <string name="cw_options_unavailable">Conecta la radio para leer los ajustes CW.</string>
+    <string name="rc_cw_save_on_radio">Guardar directamente en el perfil actual de la radio.</string>
+</resources>

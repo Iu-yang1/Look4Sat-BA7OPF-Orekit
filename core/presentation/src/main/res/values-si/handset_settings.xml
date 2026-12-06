@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handset_settings">අත් ගුවන්විදුලි සැකසුම්</string>
+    <string name="handset_tracking_parameters">ලුහුබැඳීමේ පරාමිති</string>
+    <string name="handset_ephemeris">පෙර ගණනය කළ ගමන් වාර</string>
+    <string name="handset_select_satellite">පළමුව ලුහුබැඳීමේ පිටුවේ චන්ද්‍රිකාවක් සහ ට්‍රාන්ස්පොන්ඩරයක් තෝරන්න.</string>
+    <string name="reference_save_policy">දුරකථනයේ සුරැකේ. ගුවන්විදුලියේ ස්වයංක්‍රීයව සුරැකීමට සම්බන්ධ කර අදාළ චන්ද්‍රිකාව තෝරන්න.</string>
+    <string name="reference_saved_phone">දුරකථනයේ සුරකින ලදී</string>
+    <string name="reference_saving_radio">දුරකථනයේ සුරකින ලදී; ගුවන්විදුලියේ සුරකිමින්…</string>
+    <string name="reference_saved_radio">දුරකථනයේ සහ ගුවන්විදුලියේ සුරකින ලදී</string>
+    <string name="reference_radio_failed">දුරකථනයේ සුරකින ලදී. ගුවන්විදුලියේ සුරැකීම අසාර්ථකයි; නැවත සුරකින්න.</string>
+    <string name="reference_radio_upgrade">දුරකථනයේ සුරකින ලදී. චන්ද්‍රිකා ස්ථානයට සුරැකීමට ගුවන්විදුලි ස්ථිරාංග යාවත්කාලීන කරන්න.</string>
+</resources>

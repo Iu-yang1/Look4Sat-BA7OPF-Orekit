@@ -19,6 +19,27 @@ class RadioBaseFrequencySettingsTest {
     private val prefs=context.getSharedPreferences("reference-tests",Context.MODE_PRIVATE)
     private fun repository()=SettingsRepo(context.getSystemService(LocationManager::class.java),prefs,"test")
 
+    @Test fun offlineEditsRemainPendingAcrossRestartUntilTheSamePairIsConfirmed() {
+        val first=RadioBaseFrequencies(435057000,145962000)
+        val second=first.copy(rxHz=435058000)
+        assertTrue(repository().setRadioBaseFrequencies("pending-test",first))
+        assertTrue(repository().radioBaseFrequenciesPending("pending-test"))
+        assertTrue(repository().setRadioBaseFrequencies("pending-test",second))
+        assertFalse(repository().markRadioBaseFrequenciesSynced("pending-test",first))
+        assertEquals(second,repository().getRadioBaseFrequencies("pending-test"))
+        assertTrue(repository().radioBaseFrequenciesPending("pending-test"))
+        assertTrue(repository().markRadioBaseFrequenciesSynced("pending-test",second))
+        assertFalse(repository().radioBaseFrequenciesPending("pending-test"))
+        assertEquals(second,repository().getRadioBaseFrequencies("pending-test"))
+    }
+
+    @Test fun legacyPhoneReferencesAreNotSilentlyMarkedForAutomaticFlashWrites() {
+        prefs.edit().putString("radioBaseFrequencies.v1.legacy-reference",
+            """{"version":1,"rxHz":435100000,"txHz":null}""").commit()
+        assertEquals(RadioBaseFrequencies(435100000,null),repository().getRadioBaseFrequencies("legacy-reference"))
+        assertFalse(repository().radioBaseFrequenciesPending("legacy-reference"))
+    }
+
     @Test fun newRepositoryRestoresBothReferencesWithoutChangingCalculatorOffset() {
         val first=repository()
         first.setSatelliteOffset(12345,"2.5")

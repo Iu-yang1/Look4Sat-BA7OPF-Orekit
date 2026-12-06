@@ -48,9 +48,11 @@ internal suspend fun tunePresetHalfDuplex(
         }
     }
     if (radio.supportsAtomicPair && rxHz != null) {
-        return if (radio.setTrackingFrequencies(rxHz, txHz) == FrequencyPairResult.APPLIED)
-            PresetTuningResult(rxHz, txHz)
-        else PresetTuningResult(success = false)
+        return when (radio.setTrackingFrequencies(rxHz, txHz)) {
+            FrequencyPairResult.APPLIED -> PresetTuningResult(rxHz, txHz)
+            FrequencyPairResult.HELD -> PresetTuningResult()
+            else -> PresetTuningResult(success = false)
+        }
     }
     var appliedTx: Long? = null
     var appliedRx: Long? = null

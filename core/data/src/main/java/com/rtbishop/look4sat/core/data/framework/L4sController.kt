@@ -4,6 +4,8 @@ import com.rtbishop.look4sat.core.domain.repository.CwTransmitText
 import com.rtbishop.look4sat.core.domain.repository.FrequencyPairResult
 import com.rtbishop.look4sat.core.domain.repository.IRadioController
 import com.rtbishop.look4sat.core.domain.repository.RemoteRadioState
+import com.rtbishop.look4sat.core.domain.repository.CwTransmitState
+import com.rtbishop.look4sat.core.domain.repository.NativeCwSaveState
 import com.rtbishop.look4sat.core.domain.control.IControlDiagnostics
 import com.rtbishop.look4sat.core.domain.control.NoOpControlDiagnostics
 import com.rtbishop.look4sat.core.domain.control.ControlDiagnosticSeverity
@@ -34,6 +36,7 @@ class L4sController(
     private val tuningStepHz: () -> Long = {100L},
     private val correctionStepHz:()->Long={10L},
     private val utcNow: () -> Long = System::currentTimeMillis,
+    private val monotonicNow: () -> Long = { System.nanoTime()/1_000_000 },
     private val newSession: () -> Long = { (SecureRandom().nextInt().toLong() and 0xffffffffL).coerceAtLeast(1) }
 ) : IRadioController {
     private val state=MutableStateFlow(RemoteRadioState())
@@ -42,6 +45,7 @@ class L4sController(
     @Volatile override var isConnected = false
         private set
     private val ioMutex=Mutex()
+    private val profileSaveMutex=Mutex()
     private var decoder=L4sProtocol.Decoder()
     private var session=0L
     private var sequence=0
@@ -85,32 +89,36 @@ class L4sController(
             heartbeat=scope.launch(dispatcher) {
                 try {
                     var polls=0
+                    val interval=if(caps.satelliteProfiles) 200L else 400L
+                    var cycleStarted=monotonicNow()
                     while(isConnected) {
-                        delay(if(caps.satelliteProfiles) 200L else 400L)
+                        // Count I/O time within the cadence, not in addition to it.
+                        delay((interval-(monotonicNow()-cycleStarted).coerceAtLeast(0)).coerceAtLeast(0))
+                        cycleStarted=monotonicNow()
                         // PROFILE reads also renew the firmware watchdog and carry reference revisions.
                         val heartbeatReply=if(caps.satelliteProfiles && state.value.txSource==0)
                             request(L4sProtocol.PROFILE,byteArrayOf(2)) else request(L4sProtocol.KEEPALIVE)
                         if(!ok(heartbeatReply)) {
-                            isConnected=false
-                            state.update { it.copy(connected=false,error=it.error ?: "L4S heartbeat lost; reconnect") }
+                            markDisconnected(state.value.error ?: "L4S heartbeat lost; reconnect")
                             transport.disconnect()
                         }
                         // At most one optional read between heartbeats. A busy
                         // flash/menu reply must not delay the next keepalive.
-                        if(isConnected && state.value.txSource==0) when(++polls%5) {
+                        if(isConnected && state.value.txSource==0 &&
+                            monotonicNow()-cycleStarted<interval &&
+                            !state.value.nativeProfileSaving) when(++polls%5) {
                             1 -> if(caps.nativeSettings) {
-                                if(!caps.satelliteProfiles) request(L4sProtocol.SETTINGS)
+                                if(!caps.satelliteProfiles) request(L4sProtocol.SETTINGS,backgroundPoll=true)
                             }
-                            2 -> if(caps.transactionalProfileStore) request(L4sProtocol.PROFILE_STORE,byteArrayOf(0))
-                            3 -> if(caps.handsetMacros) request(L4sProtocol.MACROS,byteArrayOf(0,-1))
-                            4 -> if(caps.cwOptions) request(L4sProtocol.CW_OPTIONS,byteArrayOf(0))
-                            0 -> if(caps.offlineEphemeris && state.value.offlineEphemerisStatus?.clockValid!=true) synchronizeClock()
+                            2 -> if(caps.transactionalProfileStore) request(L4sProtocol.PROFILE_STORE,byteArrayOf(0),backgroundPoll=true)
+                            3 -> if(caps.handsetMacros) request(L4sProtocol.MACROS,byteArrayOf(0,-1),backgroundPoll=true)
+                            4 -> if(caps.cwOptions) request(L4sProtocol.CW_OPTIONS,byteArrayOf(0),backgroundPoll=true)
+                            0 -> if(caps.offlineEphemeris && state.value.offlineEphemerisStatus?.clockValid!=true) synchronizeClock(backgroundPoll=true)
                         }
                     }
                 } catch(cancelled: CancellationException) { throw cancelled }
                 catch(error: Exception) {
-                    isConnected=false
-                    state.update { it.copy(connected=false,error=error.message ?: "L4S connection lost") }
+                    markDisconnected(error.message ?: "L4S connection lost")
                     runCatching { transport.disconnect() }
                 }
             }
@@ -119,10 +127,10 @@ class L4sController(
         catch(error: Exception) { state.update { it.copy(error=error.message) };failedConnect() }
     }
 
-    private suspend fun synchronizeClock(): Boolean {
+    private suspend fun synchronizeClock(backgroundPoll: Boolean = false): Boolean {
         val payload=java.nio.ByteBuffer.allocate(9).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             .put(1).putLong(utcNow()).array()
-        val reply=request(L4sProtocol.EPHEMERIS,payload)
+        val reply=request(L4sProtocol.EPHEMERIS,payload,backgroundPoll=backgroundPoll)
         val valid=reply?.result==0 && L4sProtocol.offlineStatus(reply.data)?.clockValid==true
         if(valid) diagnose("l4s/clock","Handset UTC synchronized")
         return valid
@@ -132,8 +140,7 @@ class L4sController(
         try {
             transport.disconnect()
         } finally {
-            isConnected=false;armed=false;requestedPair=null
-            state.update { it.copy(connected=false,error=it.error ?: "No compatible L4S v1 firmware") }
+            markDisconnected(state.value.error ?: "No compatible L4S v1 firmware")
         }
         false
     }
@@ -149,16 +156,26 @@ class L4sController(
             try {
                 transport.disconnect()
             } finally {
-                isConnected=false;armed=false;requestedPair=null;rawTargets=null
-                state.update { it.copy(connected=false,transmitStateKnown=false) }
+                markDisconnected(state.value.error)
             }
         }
     }
 
-    private suspend fun request(command: Int, data: ByteArray=byteArrayOf(), wireSession: Long=session): L4sProtocol.Reply? =
-        ioMutex.withLock {
-            if(!transport.isConnected) return@withLock null
-            if(!isConnected && command !in setOf(L4sProtocol.HELLO,L4sProtocol.OPEN,L4sProtocol.STOP,L4sProtocol.CLOSE,L4sProtocol.SETTINGS,L4sProtocol.PROFILE,L4sProtocol.EPHEMERIS)) return@withLock null
+    private suspend fun <T> withRequestLock(backgroundPoll: Boolean, action: suspend () -> T): T? {
+        if(!backgroundPoll) return ioMutex.withLock { action() }
+        // Optional reads never join the control/heartbeat queue.
+        if(!ioMutex.tryLock()) return null
+        return try { action() } finally { ioMutex.unlock() }
+    }
+
+    private suspend fun request(command: Int, data: ByteArray=byteArrayOf(), wireSession: Long=session,
+                                backgroundPoll: Boolean=false): L4sProtocol.Reply? =
+        withRequestLock(backgroundPoll) {
+            if(!transport.isConnected) {
+                if(isConnected) markDisconnected(transport.lastIoFailure ?: "USB connection lost")
+                return@withRequestLock null
+            }
+            if(!isConnected && command !in setOf(L4sProtocol.HELLO,L4sProtocol.OPEN,L4sProtocol.STOP,L4sProtocol.CLOSE,L4sProtocol.SETTINGS,L4sProtocol.PROFILE,L4sProtocol.EPHEMERIS)) return@withRequestLock null
             val seq=sequence.also { sequence=(sequence+1) and 0xffff }
             val wire=L4sProtocol.frame(L4sProtocol.body(command,seq,wireSession,data))
             var receivedBytes=0
@@ -168,18 +185,17 @@ class L4sController(
                 if(!transport.write(wire)) {
                     val detail=transport.lastIoFailure ?: "no transport detail"
                     diagnose("l4s/write-retry","cmd=$label seq=$seq $detail",ControlDiagnosticSeverity.WARNING)
-                    delay(25)
-                    if(!transport.write(wire)) {
-                        val error="L4S $label USB write failed: ${transport.lastIoFailure ?: detail}"
-                        isConnected=false;armed=false;requestedPair=null
-                        state.update { it.copy(connected=false,error=error) }
+                    val recovered=if(transport.isConnected) {delay(25);transport.write(wire)} else false
+                    if(!recovered) {
+                        val error="L4S $label USB write failed: $detail"
+                        markDisconnected(error)
                         diagnose("l4s/write",error,ControlDiagnosticSeverity.ERROR)
                         transport.disconnect() // Drop DTR; firmware's watchdog remains the independent fallback.
-                        return@withLock null
+                        return@withRequestLock null
                     }
                 }
                 var response: L4sProtocol.Reply?=null
-                withTimeoutOrNull(if(command in setOf(L4sProtocol.PROFILE_STORE,L4sProtocol.MACROS))250L else 600L) {
+                withTimeoutOrNull(if(backgroundPoll || command in setOf(L4sProtocol.PROFILE_STORE,L4sProtocol.MACROS))250L else 600L) {
                     while(response==null && transport.isConnected) {
                         // USB bulk reads are bounded by the transport. Decode
                         // consumed bytes even if the reply deadline just expired.
@@ -202,17 +218,23 @@ class L4sController(
                     if(command!=L4sProtocol.KEEPALIVE) diagnose("l4s/reply","cmd=$label seq=$seq result=${response.result} rxBytes=$receivedBytes")
                     if(command==L4sProtocol.EPHEMERIS) {
                         if(response.result==3) {
-                            isConnected=false;armed=false;requestedPair=null
-                            state.update {it.copy(connected=false,error=L4sProtocol.error(3))}
-                            return@withLock response
+                            markDisconnected(L4sProtocol.error(3))
+                            return@withRequestLock response
                         }
                         val status=L4sProtocol.offlineStatus(response.data)
-                        if(status==null) {state.update {it.copy(error="Malformed offline ephemeris reply")};return@withLock null}
+                        if(status==null) {state.update {it.copy(error="Malformed offline ephemeris reply")};return@withRequestLock null}
                         if(status.busy) {armed=false;requestedPair=null}
                         state.update {it.copy(offlineEphemerisStatus=status,error=if(response.result>1)L4sProtocol.error(response.result) else null)}
-                        return@withLock response
+                        return@withRequestLock response
                     }
                     if(command!=L4sProtocol.HELLO) {
+                        if(((command==L4sProtocol.CW_OPTIONS && data.firstOrNull()==2.toByte()) ||
+                            (command==L4sProtocol.PROFILE && data.firstOrNull()==3.toByte())) && response.result<=1) {
+                            val store=L4sProtocol.storeStatus(response.data)
+                            if(store==null) {state.update {it.copy(error="Malformed profile save receipt")};return@withRequestLock null}
+                            state.update {it.copy(profileStore=store)}
+                            return@withRequestLock response
+                        }
                         if(command in setOf(L4sProtocol.CW_OPTIONS,L4sProtocol.MACROS) && response.result<=1) {
                             val valid=when(command) {
                                 L4sProtocol.CW_OPTIONS -> L4sProtocol.cwOptions(response.data)?.also { options ->
@@ -223,32 +245,32 @@ class L4sController(
                                     state.update {it.copy(handsetMacroStatus=status)}
                                 }!=null
                             }
-                            if(!valid) {state.update {it.copy(error="Malformed L4S extended reply")};return@withLock null}
-                            return@withLock response
+                            if(!valid) {state.update {it.copy(error="Malformed L4S extended reply")};return@withRequestLock null}
+                            return@withRequestLock response
                         }
                         if(command==L4sProtocol.PROFILE_STORE && response.result<=1) {
                             val store=L4sProtocol.storeStatus(response.data)
-                            if(store==null){state.update {it.copy(error="Malformed L4S profile store reply",transmitStateKnown=false)};return@withLock null}
+                            if(store==null){state.update {it.copy(error="Malformed L4S profile store reply",transmitStateKnown=false)};return@withRequestLock null}
                             if(state.value.profileStore?.generation?.let {it!=store.generation}==true){armed=false;requestedPair=null}
                             if(data.firstOrNull()==7.toByte()){armed=false;requestedPair=null}
                             state.update {it.copy(profileStore=store)}
-                            return@withLock response
+                            return@withRequestLock response
                         }
                         val snapshot=when(command) {
                             L4sProtocol.PROFILE->L4sProtocol.profileSnapshot(response,state.value)
                             L4sProtocol.SETTINGS->L4sProtocol.settingsSnapshot(response,state.value)
                             else->L4sProtocol.snapshot(response,state.value)
                         }
-                        if(snapshot==null) { state.update { old -> old.copy(error="Malformed L4S state reply",transmitStateKnown=false) };return@withLock null }
+                        if(snapshot==null) { state.update { old -> old.copy(error="Malformed L4S state reply",transmitStateKnown=false) };return@withRequestLock null }
                         if(snapshot.nativeProfileGeneration!=state.value.nativeProfileGeneration) {armed=false;requestedPair=null;rawTargets=null}
                         if (state.value.txSource!=0 && snapshot.txSource==0) { armed=false;requestedPair=null }
                         if(response.result==3) {
-                            isConnected=false;armed=false;requestedPair=null
-                            state.value=snapshot.copy(connected=false,error=L4sProtocol.error(3))
+                            state.value=snapshot
+                            markDisconnected(L4sProtocol.error(3))
                         } else state.value=snapshot
                     }
                     if(response.result>1) state.update { old -> old.copy(error=L4sProtocol.error(response.result)) }
-                    return@withLock response
+                    return@withRequestLock response
                 }
             }
             val hint=if(command==L4sProtocol.HELLO) "; check L4S firmware, CDC/DTR and USB key mode" else ""
@@ -256,6 +278,13 @@ class L4sController(
             diagnose("l4s/timeout",state.value.error!!,ControlDiagnosticSeverity.ERROR)
             null
         }
+
+    private fun markDisconnected(error: String?) {
+        isConnected=false;armed=false;requestedPair=null;rawTargets=null
+        state.update { old -> old.copy(connected=false,transmitStateKnown=false,error=error,nativeProfileSaving=false,
+            cwState=if(old.cwState in setOf(CwTransmitState.QUEUED,CwTransmitState.SENDING)) CwTransmitState.FAILED else old.cwState,
+            nativeCwSaveState=if(old.nativeCwSaveState==NativeCwSaveState.SAVING) NativeCwSaveState.FAILED else old.nativeCwSaveState) }
+    }
 
     private fun diagnose(stage:String,message:String,severity:ControlDiagnosticSeverity=ControlDiagnosticSeverity.INFO) {
         diagnostics.record(ControlDiagnosticSource.RADIO,stage,message,severity)
@@ -281,6 +310,7 @@ class L4sController(
         } else true
     }
     override suspend fun prepareTrackingContext(contextKey: String): Boolean = withContext(dispatcher) {
+        if(state.value.nativeProfileSaving) return@withContext false
         if(state.value.capabilities?.nativeSettings!=true) return@withContext true
         val data=ByteArray(36)
         L4sProtocol.put16(data,0,0xffff);L4sProtocol.put16(data,2,0x8000)
@@ -292,6 +322,7 @@ class L4sController(
         return key.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }
     override suspend fun selectSatelliteProfile(name: String, transponderUuid: String): Boolean = withContext(dispatcher) {
+        if(state.value.nativeProfileSaving) return@withContext false
         if(state.value.capabilities?.satelliteProfiles!=true)
             return@withContext prepareTrackingContext(com.rtbishop.look4sat.core.domain.repository.radioContextKey(transponderUuid))
         val data=ByteArray(49)
@@ -309,6 +340,7 @@ class L4sController(
     override suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies): Boolean =
         updateTrackingBasesForReference(bases,state.value.nativeProfileGeneration)
     override suspend fun updateTrackingBasesForReference(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies, generation: Long?): Boolean = withContext(dispatcher) {
+        if(state.value.nativeProfileSaving) return@withContext false
         if(state.value.capabilities?.satelliteProfiles!=true) return@withContext true
         if(generation!=null && state.value.nativeProfileGeneration!=generation) return@withContext false
         if(state.value.capabilities?.transactionalProfileStore==true && state.value.profileStore?.correctionStepHz!=correctionStepHz()) {
@@ -331,12 +363,77 @@ class L4sController(
         if(!isConnected || state.value.capabilities?.transactionalProfileStore!=true)return@withContext null
         request(L4sProtocol.PROFILE_STORE,data)?.takeIf {it.result<=1}?.data
     }
+    override suspend fun saveTrackingBasesForReference(
+        bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies, generation: Long?
+    ): Boolean = withContext(dispatcher) {
+        val current=state.value
+        val profileKey=current.nativeProfileKey ?: return@withContext false
+        if(!isConnected || current.capabilities?.persistentBaseFrequencies!=true || nativeEditingBlocked() ||
+            generation!=current.nativeProfileGeneration ||
+            bases.rxHz !in 18_000_000L..1_300_000_000L ||
+            bases.txHz?.let {it !in 18_000_000L..1_300_000_000L}==true || !profileSaveMutex.tryLock()) return@withContext false
+        state.update {it.copy(nativeProfileSaving=true,error=null)}
+        armed=false;requestedPair=null
+        try {
+            val payload=ByteArray(15).also {
+                it[0]=3;L4sProtocol.put32(it,1,bases.rxHz);L4sProtocol.put32(it,5,bases.txHz ?: 0)
+                L4sProtocol.put16(it,9,current.nativeStepHz.toInt())
+                L4sProtocol.put32(it,11,generation ?: 0)
+            }
+            awaitProfileCommit(L4sProtocol.PROFILE,payload,profileKey) {
+                state.value.nativeBaseFrequencies==bases
+            }
+        } finally {
+            state.update {it.copy(nativeProfileSaving=false)}
+            profileSaveMutex.unlock()
+        }
+    }
+
+    private suspend fun awaitProfileCommit(command: Int, payload: ByteArray, profileKey: String,
+                                          verify: suspend () -> Boolean): Boolean = withTimeoutOrNull(12_000) {
+        val receipt=request(command,payload)?.takeIf {it.result<=1}?.data
+            ?.let(L4sProtocol::storeStatus) ?: return@withTimeoutOrNull false
+        while(isConnected && state.value.nativeProfileKey==profileKey) {
+            val status=request(L4sProtocol.PROFILE_STORE,byteArrayOf(0))
+                ?.takeIf {it.result==0}?.data?.let(L4sProtocol::storeStatus) ?: return@withTimeoutOrNull false
+            if(status.transaction!=receipt.transaction || status.error!=0 || status.phase in setOf(6,10,11))
+                return@withTimeoutOrNull false
+            if(!status.busy && (status.complete || receipt.phase==0 || receipt.complete)) {
+                val expectedGeneration=(receipt.generation + if(receipt.busy) 1L else 0L) and 0xffffffffL
+                if(status.generation!=expectedGeneration) return@withTimeoutOrNull false
+                if(!ok(request(L4sProtocol.PROFILE,byteArrayOf(2)))) return@withTimeoutOrNull false
+                if(state.value.nativeProfileValid && state.value.nativeProfileKey==profileKey && verify())
+                    return@withTimeoutOrNull true
+            }
+            delay(100)
+        }
+        false
+    }==true
+
     override suspend fun setNativeCwOptions(options: com.rtbishop.look4sat.core.domain.repository.NativeCwOptions): Boolean = withContext(dispatcher) {
         if(!isConnected || state.value.capabilities?.cwOptions!=true || !options.valid() || nativeEditingBlocked()) return@withContext false
-        val result=ok(request(L4sProtocol.CW_OPTIONS,byteArrayOf(1,options.wpm.toByte(),options.pitch.toByte(),
-            options.volume.toByte(),options.hang.toByte(),options.keyer.toByte(),options.spacing.toByte())))
-        if(result) {armed=false;requestedPair=null}
-        result && ok(request(L4sProtocol.PROFILE,byteArrayOf(2)))
+        if(state.value.capabilities?.persistentCwOptions!=true) {
+            state.update {it.copy(nativeCwSaveState=NativeCwSaveState.REQUIRES_FIRMWARE)}
+            return@withContext false
+        }
+        val profileKey=state.value.nativeProfileKey ?: return@withContext false
+        if(!profileSaveMutex.tryLock()) return@withContext false
+        state.update {it.copy(nativeCwSaveState=NativeCwSaveState.SAVING,nativeProfileSaving=true,error=null)}
+        armed=false;requestedPair=null
+        var saved=false
+        try {
+            saved=awaitProfileCommit(L4sProtocol.CW_OPTIONS,byteArrayOf(2,options.wpm.toByte(),options.pitch.toByte(),
+                options.volume.toByte(),options.hang.toByte(),options.keyer.toByte(),options.spacing.toByte()),profileKey) {
+                ok(request(L4sProtocol.CW_OPTIONS,byteArrayOf(0))) &&
+                    state.value.nativeCwOptions?.copy(modified=false)==options.copy(modified=false)
+            }
+            if(!saved) diagnose("l4s/cw-save",state.value.error ?: "CW commit or readback was not confirmed",ControlDiagnosticSeverity.ERROR)
+            saved
+        } finally {
+            state.update {it.copy(nativeCwSaveState=if(saved) NativeCwSaveState.SAVED else NativeCwSaveState.FAILED,
+                nativeProfileSaving=false)}
+            profileSaveMutex.unlock()
+        }
     }
     override suspend fun handsetMacroCommand(data: ByteArray): ByteArray? = withContext(dispatcher) {
         if(!isConnected || state.value.capabilities?.handsetMacros!=true || data.isEmpty()) return@withContext null
@@ -351,6 +448,7 @@ class L4sController(
         request(L4sProtocol.EPHEMERIS,data)?.takeIf {it.result<=1}?.data
     }
     private fun nativeEditingBlocked() = state.value.let { !it.transmitStateKnown || it.txSource!=0 || it.nativeMenuOpen ||
+        it.nativeProfileSaving ||
         it.profileStore?.busy==true || it.handsetMacroStatus?.busy==true || it.offlineEphemerisStatus?.busy==true || it.cwState in setOf(
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
             com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING) }
@@ -358,7 +456,7 @@ class L4sController(
         setTrackingFrequenciesForReference(rxHz,txHz,state.value.nativeProfileGeneration)
     override suspend fun setTrackingFrequenciesForReference(rxHz: Long, txHz: Long?, generation: Long?): FrequencyPairResult = withContext(dispatcher) {
         if(!isConnected) return@withContext FrequencyPairResult.FAILED
-        if(!state.value.transmitStateKnown || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true || state.value.offlineEphemerisStatus?.busy==true)return@withContext FrequencyPairResult.HELD
+        if(!state.value.transmitStateKnown || state.value.nativeProfileSaving || state.value.profileStore?.busy==true || state.value.handsetMacroStatus?.busy==true || state.value.offlineEphemerisStatus?.busy==true)return@withContext FrequencyPairResult.HELD
         if(state.value.txSource!=0 || state.value.cwState in setOf(
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.QUEUED,
                 com.rtbishop.look4sat.core.domain.repository.CwTransmitState.SENDING)) {

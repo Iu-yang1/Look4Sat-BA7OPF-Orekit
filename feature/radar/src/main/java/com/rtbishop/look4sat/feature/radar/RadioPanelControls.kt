@@ -65,7 +65,7 @@ import java.util.Locale
 internal fun ReferenceFrequencyControls(control: RadioControlSubState, onAction: (RadarAction) -> Unit) {
     var showEditor by rememberSaveable(control.selectedTransponderUuid) { mutableStateOf(false) }
     val action by rememberUpdatedState(onAction)
-    val enabled = !control.frequencyEditingLocked && control.referenceRxHz != null
+    val enabled = !control.referenceEditingLocked && control.referenceRxHz != null && control.selectedTransponderUuid!=null
     val title = stringResource(R.string.rc_panel_reference)
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -98,6 +98,7 @@ internal fun ReferenceFrequencyControls(control: RadioControlSubState, onAction:
                 tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    com.rtbishop.look4sat.core.presentation.RadioReferenceSaveStatus(control.referenceSaveState)
     if (showEditor) {
         ReferenceFrequencyEditor(control, onDismiss = { showEditor = false }, onSubmit = {
             action(RadarAction.SetBaseFrequencies(it))
@@ -118,8 +119,8 @@ private fun ReferenceFrequencyEditor(
     val effectiveTarget = if (txEnabled) target else ReferenceTarget.RX
     val draft = ReferenceFrequencyDraft(rx, tx)
     SharedDialog(title = stringResource(R.string.rc_panel_reference), onDismissRequest = onDismiss, onCancel = onDismiss,
-        acceptEnabled = !control.frequencyEditingLocked, onAccept = {
-            if (!control.frequencyEditingLocked) {
+        acceptEnabled = !control.referenceEditingLocked, onAccept = {
+            if (!control.referenceEditingLocked) {
                 val bases = draft.bases(control.isL4sModel, txEnabled)
                 if (bases == null) error = true else onSubmit(bases)
             }
@@ -132,18 +133,18 @@ private fun ReferenceFrequencyEditor(
             OutlinedTextField(value = rx, onValueChange = { rx = it; error = false },
                 label = { Text(stringResource(R.string.rc_l4s_rx_reference)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                enabled = !control.frequencyEditingLocked, singleLine = true,
+                enabled = !control.referenceEditingLocked, singleLine = true,
                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) target = ReferenceTarget.RX })
             OutlinedTextField(value = tx, onValueChange = { tx = it; error = false },
                 label = { Text(stringResource(R.string.rc_l4s_tx_reference)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                enabled = !control.frequencyEditingLocked && txEnabled, singleLine = true,
+                enabled = !control.referenceEditingLocked && txEnabled, singleLine = true,
                 modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) target = ReferenceTarget.TX })
             Text(stringResource(R.string.rc_panel_fine_tune), style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReferenceTarget.entries.forEach { field ->
                     FilterChip(selected = effectiveTarget == field,
-                        enabled = !control.frequencyEditingLocked && (field == ReferenceTarget.RX || txEnabled),
+                        enabled = !control.referenceEditingLocked && (field == ReferenceTarget.RX || txEnabled),
                         onClick = { target = field },
                         label = { Text(stringResource(if (field == ReferenceTarget.RX) R.string.rc_panel_rx else R.string.rc_panel_tx)) },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp))
@@ -155,6 +156,8 @@ private fun ReferenceFrequencyEditor(
                 error = false
             }
             if (error) Text(stringResource(R.string.rc_cat_invalid_reference), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(if(control.isL4sModel) R.string.reference_save_policy else R.string.reference_saved_phone),
+                style=MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -174,7 +177,7 @@ private fun ReferenceAdjustmentButtons(
                     row.forEach { (delta, label) ->
                         val adjusted = draft.adjusted(target, delta, control.isL4sModel)
                         OutlinedButton(onClick = { adjusted?.let(onAdjust) },
-                            enabled = !control.frequencyEditingLocked && adjusted != null,
+                            enabled = !control.referenceEditingLocked && adjusted != null,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)

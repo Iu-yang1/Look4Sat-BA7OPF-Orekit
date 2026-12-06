@@ -1,0 +1,8 @@
+<resources>
+    <string name="cw_save_to_radio">Save to radio</string>
+    <string name="cw_save_upgrade">Update the radio firmware to save CW settings directly.</string>
+    <string name="cw_save_busy">Saving and verifying…</string>
+    <string name="cw_save_done">Saved to radio.</string>
+    <string name="cw_save_failed">Save was not confirmed. Reconnect and check the radio settings.</string>
+    <string name="cw_options_unavailable">Connect the radio to read CW settings.</string>
+</resources>

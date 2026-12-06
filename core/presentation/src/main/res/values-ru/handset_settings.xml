@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handset_settings">Настройки портативной станции</string>
+    <string name="handset_tracking_parameters">Параметры слежения</string>
+    <string name="handset_ephemeris">Рассчитанные пролёты</string>
+    <string name="handset_select_satellite">Сначала выберите спутник и транспондер на странице слежения.</string>
+    <string name="reference_save_policy">Сохранение на телефоне. Подключите станцию и выберите нужный спутник для автоматической записи в станцию.</string>
+    <string name="reference_saved_phone">Сохранено на телефоне</string>
+    <string name="reference_saving_radio">Сохранено на телефоне; запись в станцию…</string>
+    <string name="reference_saved_radio">Сохранено на телефоне и в станции</string>
+    <string name="reference_radio_failed">Сохранено на телефоне. Запись в станцию не удалась; сохраните ещё раз.</string>
+    <string name="reference_radio_upgrade">Сохранено на телефоне. Обновите прошивку для записи в профиль спутника.</string>
+</resources>

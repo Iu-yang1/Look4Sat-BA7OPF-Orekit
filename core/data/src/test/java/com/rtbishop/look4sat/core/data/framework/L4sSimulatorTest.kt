@@ -17,6 +17,31 @@ import org.junit.Test
 
 /** Optional cross-language integration: tools/l4s/simulator.py runs the production C protocol core. */
 class L4sSimulatorTest {
+    @Test fun permanentReferencesInProductionCFirmwareSurviveReconnectAndRemainInTheirSlot() = runBlocking {
+        val port=System.getenv("L4S_SIMULATOR_PORT")?.toIntOrNull()
+        assumeTrue("Set L4S_SIMULATOR_PORT to the production C simulator",port!=null)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        val radio=L4sController(SocketTransport(checkNotNull(port)),scope)
+        try {
+            assertTrue(radio.connect())
+            assertTrue(radio.remoteState.value.capabilities!!.persistentBaseFrequencies)
+            assertTrue(radio.selectSatelliteProfile("REFERENCE SAVE TEST","reference-save"))
+            val bases=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(435123000,145923000)
+            val generation=radio.remoteState.value.nativeProfileGeneration
+            assertFalse(radio.saveTrackingBasesForReference(bases,(generation!!+1) and 0xffffffffL))
+            assertTrue(radio.saveTrackingBasesForReference(bases,generation))
+            assertEquals(bases,radio.remoteState.value.nativeBaseFrequencies)
+            assertTrue(radio.remoteState.value.nativeProfileValid)
+            assertFalse(radio.remoteState.value.nativeProfileSaving)
+            radio.disconnect()
+            assertTrue(radio.connect())
+            assertTrue(radio.selectSatelliteProfile("REFERENCE SAVE TEST","reference-save"))
+            assertEquals(bases,radio.remoteState.value.nativeBaseFrequencies)
+            assertTrue(radio.selectSatelliteProfile("ANOTHER SATELLITE","other-reference"))
+            assertFalse(bases==radio.remoteState.value.nativeBaseFrequencies)
+        } finally {radio.disconnect();scope.cancel()}
+    }
+
     @Test fun kotlinControllerInteroperatesWithProductionCStateMachine() = runBlocking {
         val port=System.getenv("L4S_SIMULATOR_PORT")?.toIntOrNull()
         assumeTrue("Set L4S_SIMULATOR_PORT to a running hardware-free C-core simulator",port!=null)
@@ -41,8 +66,12 @@ class L4sSimulatorTest {
             assertEquals(435100000L,radio.remoteState.value.nativeBaseFrequencies!!.rxHz)
             assertTrue(radio.remoteState.value.capabilities!!.cwOptions)
             val options=com.rtbishop.look4sat.core.domain.repository.NativeCwOptions(25,70,4,45,3,12)
-            assertTrue(radio.setNativeCwOptions(options))
-            assertEquals(options.copy(modified=true),radio.remoteState.value.nativeCwOptions)
+            if(radio.remoteState.value.capabilities!!.persistentCwOptions) {
+                assertTrue(radio.setNativeCwOptions(options))
+                assertEquals(options.copy(modified=true),radio.remoteState.value.nativeCwOptions)
+            } else {
+                assertFalse(radio.setNativeCwOptions(options)) // Older firmware must never silently fall back to RAM.
+            }
             val staged=HandsetMacroSync.stage(List(4){"CQ F${it+1}"},123,
                 radio.remoteState.value.capabilities!!.handsetMacroSlots) {radio.handsetMacroCommand(it)}
             assertTrue(staged.waitingForConfirmation)
@@ -79,6 +108,27 @@ class L4sSimulatorTest {
         } finally {
             radio.disconnect();scope.cancel()
         }
+    }
+
+    @Test fun permanentCwSaveInProductionCFirmwareSurvivesReconnect() = runBlocking {
+        val port=System.getenv("L4S_SIMULATOR_PORT")?.toIntOrNull()
+        assumeTrue("Set L4S_SIMULATOR_PORT to the production C simulator",port!=null)
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        val radio=L4sController(SocketTransport(checkNotNull(port)),scope)
+        try {
+            assertTrue(radio.connect())
+            assertTrue(radio.selectSatelliteProfile("CW SAVE TEST","cw-persistence"))
+            val options=com.rtbishop.look4sat.core.domain.repository.NativeCwOptions(31,85,5,52,2,15)
+            if(radio.remoteState.value.capabilities!!.persistentCwOptions) {
+                assertTrue(radio.setNativeCwOptions(options))
+                assertEquals(com.rtbishop.look4sat.core.domain.repository.NativeCwSaveState.SAVED,radio.remoteState.value.nativeCwSaveState)
+                radio.disconnect()
+                assertTrue(radio.connect());assertTrue(radio.selectSatelliteProfile("CW SAVE TEST","cw-persistence"))
+                withTimeout(5000) {radio.remoteState.first {it.nativeCwOptions?.copy(modified=false)==options}}
+                assertTrue(radio.remoteState.value.nativeProfileValid)
+                assertEquals(options.wpm,radio.remoteState.value.nativeCwWpm)
+            } else assertFalse(radio.setNativeCwOptions(options))
+        } finally {radio.disconnect();scope.cancel()}
     }
 
     @Test fun realKotlinImageCommitsInProductionCFirmwareAndSurvivesReconnect() = runBlocking {

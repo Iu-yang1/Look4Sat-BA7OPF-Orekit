@@ -109,7 +109,7 @@ class Ft4ViewModel(
 
     fun onAction(action: Ft4Action) {
         when (action) {
-            is Ft4Action.SetBases -> if (!mutableState.value.radio.frequencyEditingLocked &&
+            is Ft4Action.SetBases -> if (!mutableState.value.radio.referenceEditingLocked &&
                 (mutableState.value.transmitState is Ft4TransmitState.Idle || mutableState.value.transmitState is Ft4TransmitState.Failed)) {
                 radioService.setBaseFrequencies(action.value)
             }

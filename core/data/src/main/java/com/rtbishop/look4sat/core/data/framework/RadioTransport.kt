@@ -412,7 +412,7 @@ class UsbSerialRadioTransport(
     override suspend fun write(bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) return@withContext true
         if (!isConnected) {
-            lastIoFailure = "USB device detached or connection closed"
+            if (lastIoFailure == null) lastIoFailure = "USB device detached or connection closed"
             disconnect()
             return@withContext false
         }

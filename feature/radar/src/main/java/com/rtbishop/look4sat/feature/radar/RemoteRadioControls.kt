@@ -78,13 +78,6 @@ internal fun RemoteRadioControls(control: RadioControlSubState, onAction: (Radar
                 OutlinedButton(onClick={onAction(RadarAction.CancelOfflineEphemeris)}) {
                     Text(stringResource(R.string.rc_l4s_offline_cancel))
                 }
-            } else {
-                OutlinedButton(onClick={onAction(RadarAction.SyncOfflineEphemeris)},
-                    enabled=!control.frequencyEditingLocked && control.selectedTransponderUuid!=null) {
-                    Text(stringResource(R.string.rc_l4s_offline_sync))
-                }
-                if(remote.offlineEphemerisStatus?.phase==5)
-                    Text(stringResource(R.string.rc_l4s_offline_ready),style=MaterialTheme.typography.bodySmall)
             }
         }
         if (caps?.cwText == true) {

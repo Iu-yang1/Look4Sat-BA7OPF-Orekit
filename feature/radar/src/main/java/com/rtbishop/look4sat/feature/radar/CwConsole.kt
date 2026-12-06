@@ -1,5 +1,7 @@
 package com.rtbishop.look4sat.feature.radar
 
+import com.rtbishop.look4sat.core.presentation.NativeCwOptionsDialog
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,7 +66,7 @@ import com.rtbishop.look4sat.core.domain.repository.CwTemplateException
 import com.rtbishop.look4sat.core.domain.repository.CwTemplateValues
 import com.rtbishop.look4sat.core.domain.repository.CwTransmitPresets
 import com.rtbishop.look4sat.core.domain.repository.CwTransmitText
-import com.rtbishop.look4sat.core.domain.repository.NativeCwOptions
+import com.rtbishop.look4sat.core.domain.repository.NativeCwSaveState
 import com.rtbishop.look4sat.core.domain.repository.RadioTransmitOwner
 import com.rtbishop.look4sat.core.presentation.R
 import com.rtbishop.look4sat.core.presentation.RadarViewCompose
@@ -220,7 +222,6 @@ internal fun CwConsole(
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("cwConsoleLogButton")
                             ) { Text("Log") }
                             if (caps?.cwOptions == true) OutlinedButton(onClick = { showOptions = true },
-                                enabled = !control.frequencyEditingLocked && remote?.nativeCwOptions != null,
                                 modifier = Modifier.heightIn(min = 48.dp)) {
                                 Text(stringResource(R.string.rc_cw_options))
                             }
@@ -301,8 +302,12 @@ internal fun CwConsole(
                         .onFailure { presetError = errorLabel(it) }
                 })
         }
-        if (showOptions) NativeCwOptionsDialog(remote?.nativeCwOptions ?: NativeCwOptions(),
-            enabled = !control.frequencyEditingLocked, onDismiss = { showOptions = false },
+        if (showOptions) NativeCwOptionsDialog(remote?.nativeCwOptions,
+            enabled = remote?.connected == true && !control.frequencyEditingLocked &&
+                remote.nativeCwSaveState != NativeCwSaveState.SAVING,
+            persistentSaveSupported = caps?.persistentCwOptions == true,
+            saveState = remote?.nativeCwSaveState ?: NativeCwSaveState.IDLE,
+            onDismiss = { showOptions = false },
             macroStatus = remote?.handsetMacroStatus,
             onSync = if (caps?.handsetMacros == true) ({
                 val index = control.cwPresets.indexOfFirst(CwMessageTemplate::hasVariables)
@@ -311,7 +316,7 @@ internal fun CwConsole(
             }) else null,
             syncError = error ?: remote?.error ?: control.errorMessage,
             onCancelSync = { onAction(RadarAction.CancelHandsetCwSync) },
-            onApply = { onAction(RadarAction.SetNativeCwOptions(it)); showOptions = false })
+            onApply = { onAction(RadarAction.SetNativeCwOptions(it)) })
         }
 
         }

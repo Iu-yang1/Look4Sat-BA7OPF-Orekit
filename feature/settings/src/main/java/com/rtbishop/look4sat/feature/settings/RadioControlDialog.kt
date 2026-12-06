@@ -89,6 +89,7 @@ fun RadioControlDialog(
     trackingState: com.rtbishop.look4sat.core.domain.repository.RadioTrackingState = com.rtbishop.look4sat.core.domain.repository.RadioTrackingState(),
     onConnect: ((RadioControlSettings) -> Unit)? = null,
     onDisconnect: (() -> Unit)? = null,
+    onHandsetAction: (SettingsAction) -> Unit = {},
     audioSettingsForModel: (String)->com.rtbishop.look4sat.core.domain.audio.RadioAudioSettings = {
         if(it==initialSettings.radioModel) initialSettings.radioAudio else com.rtbishop.look4sat.core.domain.audio.RadioAudioSettings()
     }
@@ -105,6 +106,7 @@ fun RadioControlDialog(
     var audioSettings by rememberSaveable(radioModel.value, stateSaver = radioAudioDraftSaver) { mutableStateOf(
         audioSettingsForModel(radioModel.value)) }
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
+    var showHandsetSettings by rememberSaveable { mutableStateOf(false) }
     val audioEditorState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var previousCatTransport by rememberSaveable { mutableStateOf(
         if (initialSettings.radioAudio.networkCat) RadioControlSettings.TRANSPORT_BLUETOOTH else initialSettings.catTransport) }
@@ -618,9 +620,10 @@ fun RadioControlDialog(
             }
         )
     }
-    val subpageOpen = bluetoothTarget.isNotEmpty() || showAudioSettings
+    val subpageOpen = bluetoothTarget.isNotEmpty() || showAudioSettings || showHandsetSettings
     val backToCat = {
-        if (showAudioSettings) {
+        if (showHandsetSettings) showHandsetSettings=false
+        else if (showAudioSettings) {
             showAudioSettings = false
             audioEditorState.removeState(radioModel.value)
         } else bluetoothTarget = ""
@@ -628,6 +631,7 @@ fun RadioControlDialog(
     androidx.activity.compose.BackHandler(enabled = subpageOpen, onBack = backToCat)
     SharedDialog(
         title = stringResource(when {
+            showHandsetSettings -> R.string.handset_settings
             showAudioSettings -> R.string.radio_audio_title
             bluetoothTarget.isNotEmpty() -> R.string.cat_pair_title
             else -> R.string.rc_settings_title
@@ -645,6 +649,12 @@ fun RadioControlDialog(
                     showTitle = false
                 )
             }
+        } else if (showHandsetSettings) {
+            HandsetSettingsContent(trackingState,
+                step=l4sDopplerStepHz.value,onStepChange={l4sDopplerStepHz.value=it},
+                correctionStep=l4sCorrectionStepHz.value,onCorrectionStepChange={l4sCorrectionStepHz.value=it},
+                onAction=onHandsetAction,
+                modifier=Modifier.fillMaxHeight(.82f).verticalScroll(rememberScrollState()).padding(horizontal=padding))
         } else if (bluetoothTarget.isNotEmpty()) {
             Box(Modifier.fillMaxHeight(0.82f)) {
                 RadioBluetoothPairing(if (bluetoothTarget == "rx" && separateRx) rxModel else radioModel.value) { address, name ->
@@ -752,19 +762,6 @@ fun RadioControlDialog(
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-            }
-            if (isL4s) {
-                val step=l4sDopplerStepHz.value.toLongOrNull()
-                OutlinedTextField(value=l4sDopplerStepHz.value,onValueChange={l4sDopplerStepHz.value=it},
-                    label={Text(stringResource(R.string.rc_l4s_step))},
-                    isError=step==null || step !in 10L..10_000L || step%10!=0L,
-                    enabled=enabled.value && !frequencyLocked,singleLine=true,modifier=Modifier.fillMaxWidth())
-                val correctionStep=l4sCorrectionStepHz.value.toLongOrNull()
-                OutlinedTextField(value=l4sCorrectionStepHz.value,onValueChange={l4sCorrectionStepHz.value=it},
-                    label={Text(stringResource(R.string.rc_l4s_correction_step))},
-                    isError=correctionStep==null || correctionStep !in 10L..1000L || correctionStep%10!=0L,
-                    enabled=enabled.value && !frequencyLocked,singleLine=true,modifier=Modifier.fillMaxWidth())
-                if(frequencyLocked)Text(stringResource(R.string.rc_l4s_edit_locked),color=MaterialTheme.colorScheme.primary)
             }
             if (!audioSettings.networkCat && !isL4s && !isN76) {
                 Row(
@@ -1283,6 +1280,11 @@ fun RadioControlDialog(
             }
             }
             if (catPage == 3 && !isVox) {
+            if(isL4s) {
+                OutlinedButton(onClick={showHandsetSettings=true},modifier=Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.handset_settings))
+                }
+            }
             if (catTransport.value != RadioControlSettings.TRANSPORT_TCP && !isN76 &&
                 !(isFtx1 && catTransport.value == RadioControlSettings.TRANSPORT_BLUETOOTH)) {
                 // Baud rate belongs to the local serial link. TCP bridges/rigctld own their serial settings.

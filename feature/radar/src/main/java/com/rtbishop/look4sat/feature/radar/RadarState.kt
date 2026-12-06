@@ -59,9 +59,15 @@ data class RadioControlSubState(
     val txDopplerHz:Long?=null,val rxDopplerHz:Long?=null,
     val referenceDirty:Boolean=false,
     val serviceEditingLocked:Boolean=false,
+    val serviceReferenceEditingLocked:Boolean=false,
     val offlineSyncProgress:Int?=null,
-    val calculatorReference: CalculatorReference? = null
+    val calculatorReference: CalculatorReference? = null,
+    val referenceSaveState: com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState =
+        com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.IDLE
 ) {
+    val referenceEditingLocked get() = serviceReferenceEditingLocked ||
+        transmitOwner!=com.rtbishop.look4sat.core.domain.repository.RadioTransmitOwner.NONE ||
+        (txPanel.isConnected || rxPanel.isConnected || remoteRadio?.connected==true) && frequencyEditingLocked
     val catControlsActive get() = catEnabled && catTransport != RadioControlSettings.TRANSPORT_VOX
     val remoteControlsVisible get() = catControlsActive && remoteRadio?.connected == true &&
         remoteRadio.capabilities?.let { it.voicePtt || it.cwText || it.nativeSettings || remoteRadio.isN76 } == true

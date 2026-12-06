@@ -400,11 +400,13 @@ class RadarViewModel(
                             calculatorLinked=svc.calculatorLinked,
                             txDopplerHz=svc.txDopplerCorrectionHz,rxDopplerHz=svc.rxDopplerCorrectionHz,
                             referenceDirty=svc.referenceDirty,
+                            referenceSaveState=svc.referenceSaveState,
                             calculatorReference=state.radioControl.updatedCalculatorReference(svc,
                                 com.rtbishop.look4sat.core.domain.utility.DopplerFrequencyCalculator.parseOffsetHz(
                                     svc.selectedTransponder?.catnum?.let(settingsRepo::getSatelliteOffset).orEmpty())),
                             offlineSyncProgress=svc.offlineSyncProgress,
-                            serviceEditingLocked=svc.frequencyEditingLocked
+                            serviceEditingLocked=svc.frequencyEditingLocked,
+                            serviceReferenceEditingLocked=svc.referenceEditingLocked
                         )
                     )
                 }
@@ -457,11 +459,11 @@ class RadarViewModel(
 
     fun onAction(action: RadarAction) {
         if(_uiState.value.radioControl.frequencyEditingLocked && when(action) {
-            is RadarAction.SetBaseFrequencies -> true
+            is RadarAction.SetBaseFrequencies -> _uiState.value.radioControl.referenceEditingLocked
             is RadarAction.ChangeCalculatorOffset -> calculatorCatnum==trackingService.state.value.currentPass?.catNum &&
                 (_uiState.value.radioControl.txPanel.isConnected || _uiState.value.radioControl.rxPanel.isConnected)
-            is RadarAction.SetCtcssTone,is RadarAction.TuneCalculator,
-            is RadarAction.SelectTransmitter -> true
+            is RadarAction.SelectTransmitter -> _uiState.value.radioControl.referenceEditingLocked
+            is RadarAction.SetCtcssTone,is RadarAction.TuneCalculator -> true
             else->false
         })return
         when (action) {

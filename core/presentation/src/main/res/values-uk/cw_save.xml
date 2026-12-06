@@ -1,0 +1,9 @@
+<resources>
+    <string name="cw_save_to_radio">Зберегти в радіостанції</string>
+    <string name="cw_save_upgrade">Оновіть прошивку радіостанції для прямого збереження параметрів CW.</string>
+    <string name="cw_save_busy">Збереження та перевірка…</string>
+    <string name="cw_save_done">Збережено в радіостанції.</string>
+    <string name="cw_save_failed">Збереження не підтверджено. Підключіться знову та перевірте параметри радіостанції.</string>
+    <string name="cw_options_unavailable">Підключіть радіостанцію для читання параметрів CW.</string>
+    <string name="rc_cw_save_on_radio">Зберегти безпосередньо в поточний профіль радіостанції.</string>
+</resources>

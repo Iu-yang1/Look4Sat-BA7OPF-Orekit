@@ -45,6 +45,7 @@ import com.rtbishop.look4sat.core.domain.repository.RadioTransmitOwner
 import com.rtbishop.look4sat.core.domain.time.IDisciplinedClock
 import com.rtbishop.look4sat.core.domain.utility.DialFollowPolicy
 import com.rtbishop.look4sat.core.domain.utility.DialFollowState
+import com.rtbishop.look4sat.core.domain.utility.DialFrequencyReference
 import com.rtbishop.look4sat.core.domain.utility.DialLeg
 import com.rtbishop.look4sat.core.domain.utility.TransponderMapper
 import com.rtbishop.look4sat.core.domain.utility.DopplerFrequencyCalculator
@@ -57,6 +58,8 @@ import com.rtbishop.look4sat.core.domain.model.RadioPttMethod
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -88,7 +91,8 @@ class RadioTrackingService(
     private val diagnostics: IControlDiagnostics = NoOpControlDiagnostics,
     private val n76AudioFactory: ((String) -> N76Audio)? = null,
     private val n76RecordingFactory: (() -> N76Recording)? = null,
-    private val wlanCatTransportFactory: (() -> RadioTransport)? = null
+    private val wlanCatTransportFactory: (() -> RadioTransport)? = null,
+    private val settingsDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : IRadioTrackingService, IFt4TransmitCoordinator {
 
     private val tag = "RadioTracking"
@@ -129,6 +133,7 @@ class RadioTrackingService(
     private var remoteMonitorJob: Job? = null
     @Volatile private var calculatorTuning: CalculatorTuning? = null
     @Volatile private var nativeBaseOverride: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? = null
+    private var confirmedRadioReference: Pair<String,com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies>? = null
     @Volatile private var ctcssExplicit = false
     private var manualJob: Job? = null
     private var macroSyncJob: Job? = null
@@ -370,6 +375,7 @@ class RadioTrackingService(
         remoteMonitorJob?.cancel()
         remoteMonitorJob = null
         nativeBaseOverride = null
+        confirmedRadioReference = null
         calculatorTuning = null
         _state.update { it.copy(nominalRxFrequencyHz=null, nominalTxFrequencyHz=null,
             targetRxFrequencyHz=null, targetTxFrequencyHz=null, calculatorLinked=false,
@@ -570,7 +576,8 @@ class RadioTrackingService(
                         ctcssTone=if(remote.isN76 && current.isActive) remote.txCtcssHz else if(settingsChanged && pendingControls.get()==0 && current.trackingPhase!=TrackingPhase.INITIALIZING &&
                             (current.isActive || !ctcssExplicit || matchingProfile))
                             (if(!current.isActive && matchingProfile) remote.nativeSavedTxCtcssHz else remote.txCtcssHz) else current.ctcssTone,
-                        pttState = if (remote.txSource != 0) PttState.ON else if (current.pttState == PttState.ERROR) PttState.ERROR else PttState.OFF,
+                        pttState = if ((!remote.connected || !remote.transmitStateKnown) && remote.txSource != 0) PttState.ERROR
+                            else if (remote.txSource != 0) PttState.ON else if (current.pttState == PttState.ERROR) PttState.ERROR else PttState.OFF,
                         lastCommandError = remote.error ?: current.lastCommandError.takeUnless { previousRemoteError != null && it == previousRemoteError },
                         isActive = current.isActive && remote.connected,
                         trackingPhase = if (!remote.connected && current.isActive) TrackingPhase.ERROR else current.trackingPhase,
@@ -800,6 +807,8 @@ class RadioTrackingService(
                 calculatorLinked=false
             )
         }
+        confirmedRadioReference=null
+        _state.value.selectedTransponder?.let {updateSelectedTransponder(it,controlDownlinkMode(it,controlUplinkMode(it)))}
         diagnose("disconnect/result", "radio controllers disconnected")
     }
 
@@ -1997,6 +2006,8 @@ class RadioTrackingService(
     private suspend fun runTrackingLoop(split: Boolean, presetSingle: Boolean = false) {
         var lastSetTx: Long? = null
         var lastSetRx: Long? = null
+        var ic820TxReference: DialFrequencyReference? = null
+        var ic820RxReference: DialFrequencyReference? = null
         var dialFollowState = DialFollowState()
         var revision = -1L
         var previousOffset: Long? = null
@@ -2044,6 +2055,8 @@ class RadioTrackingService(
                         dialFollowState = DialFollowState()
                         lastSetTx = null
                         lastSetRx = null
+                        ic820TxReference = null
+                        ic820RxReference = null
                         revision = cycleRevision
                         previousOffset = offset
                     }
@@ -2085,7 +2098,7 @@ class RadioTrackingService(
                     val ic820ManualDial = presetSingle && tx?.supportsAtomicPair == true &&
                         controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820
                     val pollIc820Dial = !frozen && ic820ManualDial && calculated == null &&
-                        lastSetRx != null && lastSetTx != null &&
+                        lastSetRx != null &&
                         (dialFollowState.activeLeg != null || now - lastIc820DialRead >= 2_000L) &&
                         (budget == null || mayTune && budget.remainingMillis() >= 1_000L)
                     val dialPair = if (pollIc820Dial) {
@@ -2097,7 +2110,8 @@ class RadioTrackingService(
                         suspend fun sampleDial(leg: DialLeg): Boolean {
                             val controller = if (leg == DialLeg.TX) tx else rx
                             val commanded = if (leg == DialLeg.TX) lastSetTx else lastSetRx
-                            if (controller?.isConnected != true || commanded == null || base == null) return false
+                            if (controller?.isConnected != true || commanded == null ||
+                                base == null && (leg == DialLeg.TX || !ic820ManualDial)) return false
                             val frequency = (if (dialPair != null) {
                                 if (leg == DialLeg.TX) dialPair.txHz else dialPair.rxHz
                             } else if (leg == DialLeg.TX) readTx() else readRx())
@@ -2108,14 +2122,19 @@ class RadioTrackingService(
                                 leg = leg,
                                 observedFrequencyHz = frequency,
                                 commandedFrequencyHz = commanded,
-                                nowMillis = now,
+                                nowMillis = clock.nowMillis(),
                                 deadbandHz = dialDeadband,
                                 settleMillis = controlSettings.dialSettleMillis
                             )
                             dialFollowState = result.state
                             result.acceptedFrequencyHz?.let { acceptedFrequency ->
                                 val velocity = position.distanceRate * 1000.0
-                                val candidate = if (leg == DialLeg.TX) {
+                                val reference = if (leg == DialLeg.TX) ic820TxReference else ic820RxReference
+                                val candidate = if (ic820ManualDial) {
+                                    // The CAT target can belong to a previous FT4
+                                    // midpoint. Undo its Doppler, not today's velocity.
+                                    reference?.nominalFor(acceptedFrequency)
+                                } else if (leg == DialLeg.TX) {
                                     (acceptedFrequency.toDouble() * SPEED_OF_LIGHT /
                                         (SPEED_OF_LIGHT + velocity)).toLong()
                                 } else {
@@ -2123,7 +2142,7 @@ class RadioTrackingService(
                                         (SPEED_OF_LIGHT - velocity)).toLong()
                                 }
                                 val nominalLeg = if(leg==DialLeg.TX) current.nominalTxFrequencyHz else current.nominalRxFrequencyHz
-                                if (candidate > 0L && nominalLeg!=null && kotlin.math.abs(candidate-nominalLeg)<=1_000_000L) {
+                                if (candidate != null && candidate > 0L && nominalLeg!=null && kotlin.math.abs(candidate-nominalLeg)<=1_000_000L) {
                                     val rxReference=nativeBaseOverride?.rxHz ?: current.nominalRxFrequencyHz
                                     if (dialPair != null && isLinear) {
                                         val pairedRx = if (leg == DialLeg.RX) candidate
@@ -2140,6 +2159,8 @@ class RadioTrackingService(
                                             if(leg==DialLeg.TX) candidate else base)
                                         if(leg==DialLeg.TX) base=candidate
                                     }
+                                    if (ic820ManualDial) diagnose("tracking/dial",
+                                        "leg=$leg observed=$acceptedFrequency commanded=$commanded nominal=$candidate")
                                 }
                                 lastSetTx = null
                                 lastSetRx = null
@@ -2150,6 +2171,10 @@ class RadioTrackingService(
                         val activeLeg = dialFollowState.activeLeg
                         if (activeLeg != null) {
                             sampleDial(activeLeg)
+                        } else if (ic820ManualDial) {
+                            // SUB is the operator's receive reference. SATL can
+                            // move MAIN too; do not mistake that for a TX edit.
+                            if (!sampleDial(DialLeg.RX)) sampleDial(DialLeg.TX)
                         } else if (!sampleDial(DialLeg.TX)) {
                             sampleDial(DialLeg.RX)
                         }
@@ -2191,10 +2216,23 @@ class RadioTrackingService(
                         val txWriteAllowed = current.pttState == PttState.OFF
                         var wroteTx = false
                         if (presetSingle && tx?.isConnected == true) {
+                            val ic820ReceiveFirst =
+                                controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820 && ft4Coordination.active
+                            // Digital preparation owns the final verified pair before
+                            // keying. Idle FT4 slots only need the receive correction.
+                            val trackingTx = desiredTx.takeUnless { ic820ReceiveFirst }
                             val result = tunePresetHalfDuplex(tx,
-                                controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820, desiredRx, desiredTx)
-                            result.rxHz?.let { lastSetRx = it; observedRx = it }
-                            result.txHz?.let { lastSetTx = it; observedTx = it }
+                                controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820, desiredRx, trackingTx)
+                            result.rxHz?.let {
+                                lastSetRx = it; observedRx = it
+                                if (ic820ManualDial && nominalRx != null)
+                                    ic820RxReference = DialFrequencyReference(nominalRx, it)
+                            }
+                            result.txHz?.let {
+                                lastSetTx = it; observedTx = it
+                                if (ic820ManualDial && base != null)
+                                    ic820TxReference = DialFrequencyReference(checkNotNull(base), it)
+                            }
                             if (!result.success && budget == null) failTrackingCommand(if (
                                 controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820
                             ) "IC-820 CAT frequency pair not applied; see civ/pair/failed diagnostics"
@@ -2291,6 +2329,16 @@ class RadioTrackingService(
     }
 
     override fun setTransponder(transponder: SatRadio) {
+        if(txController?.isConnected!=true && rxController?.isConnected!=true) {
+            if(_state.value.referenceEditingLocked) {failTrackingCommand(frequencyEditingBlockMessage());return}
+            appScope.launch {transmitMutex.withLock {
+                if(txController?.isConnected!=true && rxController?.isConnected!=true && !_state.value.referenceEditingLocked) {
+                    applyDataToneDefault(transponder)
+                    updateSelectedTransponder(transponder,controlDownlinkMode(transponder,controlUplinkMode(transponder)))
+                }
+            }}
+            return
+        }
         changeRadioSettings {
             configureTransponder(transponder)
         }
@@ -2489,26 +2537,14 @@ class RadioTrackingService(
 
     override fun setTxBaseFrequency(frequencyHz: Long) {
         if (frequencyHz <= 0L || _state.value.selectedTransponder?.uplinkLow==null) return
-        changeRadioSettings {
-            val bases=independentBases(frequencyHz)
-            bases?.let(::persistBaseFrequencies)
-            calculatorTuning = null
-            nativeBaseOverride=bases
-            _state.update { it.copy(txBaseFrequencyHz = frequencyHz,nominalTxFrequencyHz=frequencyHz,calculatorLinked=false,referenceDirty=true) }
-            tuningWake.trySend(Unit)
-        }
+        changeBaseFrequencies { independentBases(frequencyHz) }
     }
 
     override fun adjustTxBaseFrequency(deltaHz: Long) {
-        changeRadioSettings {
-            val base = _state.value.txBaseFrequencyHz ?: return@changeRadioSettings
+        changeBaseFrequencies {
+            val base = _state.value.txBaseFrequencyHz ?: return@changeBaseFrequencies null
             val adjusted = Math.addExact(base, deltaHz)
-            if (adjusted > 0L) {
-                val bases=independentBases(adjusted);bases?.let(::persistBaseFrequencies)
-                nativeBaseOverride=bases;calculatorTuning=null
-                _state.update { it.copy(txBaseFrequencyHz = adjusted,nominalTxFrequencyHz=adjusted,calculatorLinked=false,referenceDirty=true) }
-                tuningWake.trySend(Unit)
-            }
+            if (adjusted > 0L) independentBases(adjusted) else null
         }
     }
 
@@ -2519,22 +2555,55 @@ class RadioTrackingService(
     }
     override fun setRxBaseFrequency(frequencyHz:Long) {
         if(frequencyHz<=0) return
-        changeRadioSettings {
-            val bases=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(frequencyHz,_state.value.txBaseFrequencyHz)
-            persistBaseFrequencies(bases);nativeBaseOverride=bases
-            _state.update {it.copy(nominalRxFrequencyHz=frequencyHz,referenceDirty=true,calculatorLinked=false)}
-            calculatorTuning=null;tuningRevision.incrementAndGet();tuningWake.trySend(Unit)
+        changeBaseFrequencies {
+            com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(frequencyHz,_state.value.txBaseFrequencyHz)
         }
     }
 
     override fun setBaseFrequencies(bases:com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies) {
         if(bases.rxHz !in 1L..9_999_999_999L || bases.txHz?.let {it !in 1L..9_999_999_999L}==true ||
             bases.txHz!=null && _state.value.selectedTransponder?.uplinkLow==null)return
-        changeRadioSettings {
-            persistBaseFrequencies(bases)
-            nativeBaseOverride=bases;calculatorTuning=null
-            _state.update {it.copy(txBaseFrequencyHz=bases.txHz,nominalTxFrequencyHz=bases.txHz,nominalRxFrequencyHz=bases.rxHz,calculatorLinked=false,referenceDirty=true)}
-            tuningWake.trySend(Unit)
+        changeBaseFrequencies { bases }
+    }
+
+    private fun changeBaseFrequencies(value: () -> com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies?) {
+        val selected=_state.value.selectedTransponder ?: return
+        val editEpoch=manualEpoch.get()
+        if(_state.value.referenceEditingLocked) {failTrackingCommand(frequencyEditingBlockMessage());return}
+        pendingControls.incrementAndGet()
+        tuningRevision.incrementAndGet()
+        appScope.launch {
+            try {
+                var updated=false
+                transmitMutex.withLock {
+                    if(_state.value.selectedTransponder?.uuid!=selected.uuid) return@withLock
+                    if(_state.value.referenceEditingLocked || editEpoch!=manualEpoch.get()) {
+                        failTrackingCommand(frequencyEditingBlockMessage())
+                        return@withLock
+                    }
+                    val bases=value() ?: return@withLock
+                    check(bases.rxHz in 1L..9_999_999_999L && bases.txHz?.let {it !in 1L..9_999_999_999L}!=true)
+                    withContext(settingsDispatcher) { persistBaseFrequencies(bases) }
+                    nativeBaseOverride=bases;calculatorTuning=null
+                    _state.update {it.copy(txBaseFrequencyHz=bases.txHz,nominalTxFrequencyHz=bases.txHz,
+                        nominalRxFrequencyHz=bases.rxHz,calculatorLinked=false,referenceDirty=true,
+                        referenceSaveState=com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.PHONE)}
+                    updated=true
+                }
+                if(updated && txController?.isConnected==true) {
+                    val budget=awaitFt4ControlWindow()
+                    withContext(budget ?: kotlin.coroutines.EmptyCoroutineContext) {
+                        transmitMutex.withLock {
+                            if(_state.value.selectedTransponder?.uuid==selected.uuid &&
+                                !userFrequencyEditingBlocked() && authorizeFrequencyEdit())
+                            syncPendingReference(checkNotNull(txController),selected)
+                        }
+                    }
+                }
+                if(updated) tuningWake.trySend(Unit)
+            } catch(cancelled:CancellationException) { throw cancelled }
+            catch(error:Exception) { failTrackingCommand(error.message ?: "Reference frequencies could not be saved") }
+            finally {pendingControls.decrementAndGet();tuningRevision.incrementAndGet()}
         }
     }
 
@@ -2642,6 +2711,7 @@ class RadioTrackingService(
         if(radioProfile(settingsRepo.radioControlSettings.value.radioModel).isL4s && remote?.connected==true &&
             remote.nativeSettingsModified && remote.nativeProfileKey==profileKey(remote,transponder)) {
             if(_state.value.currentPass==null) restoreNativeProfile(transponder)
+            syncPendingReference(radio,transponder)
             return true
         }
         val pass=_state.value.currentPass
@@ -2649,10 +2719,43 @@ class RadioTrackingService(
             else radio.prepareTrackingContext(radioContextKey(transponder.uuid))
         if(ok) {
             restoreNativeProfile(transponder)
+            syncPendingReference(radio,transponder)
         }
         return ok
     }
+
+    private suspend fun syncPendingReference(radio:IRadioController,transponder:SatRadio) {
+        if(!radioProfile(settingsRepo.radioControlSettings.value.radioModel).isL4s ||
+            !settingsRepo.radioBaseFrequenciesPending(transponder.uuid)) return
+        val stored=settingsRepo.getRadioBaseFrequencies(transponder.uuid) ?: return
+        val bases=if(transponder.uplinkLow==null) stored.copy(txHz=null) else stored
+        val pass=_state.value.currentPass?.takeIf {it.catNum==transponder.catnum} ?: return
+        val remote=radio.remoteState?.value ?: return
+        if(!radio.isConnected || remote.nativeProfileKey!=
+            com.rtbishop.look4sat.core.domain.repository.radioSatelliteProfileKey(pass.name,transponder.uuid)) return
+        if(remote.capabilities?.persistentBaseFrequencies!=true) {
+            _state.update {it.copy(referenceSaveState=com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.REQUIRES_FIRMWARE)}
+            return
+        }
+        _state.update {it.copy(referenceSaveState=com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.SAVING)}
+        var saved=false
+        try {
+            saved=radio.saveTrackingBasesForReference(bases,remote.nativeProfileGeneration) &&
+                withContext(settingsDispatcher) { settingsRepo.markRadioBaseFrequenciesSynced(transponder.uuid,stored) }
+            if(saved) confirmedRadioReference=transponder.uuid to bases
+        } finally {
+            _state.update {current -> if(current.selectedTransponder?.uuid!=transponder.uuid) current else
+                current.copy(referenceSaveState=if(saved) com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.RADIO
+                    else com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.FAILED) }
+        }
+    }
     private fun restoreNativeProfile(transponder:SatRadio) {
+        val local=savedBaseFrequencies(transponder)
+        _state.update {it.copy(referenceSaveState=when {
+            local==null -> com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.IDLE
+            confirmedRadioReference==(transponder.uuid to local) -> com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.RADIO
+            else -> com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.PHONE
+        })}
         val remote=txController?.remoteState?.value
             ?.takeIf { it.nativeProfileValid && it.nativeProfileKey==profileKey(it,transponder) }
         nativeBaseOverride=remote?.nativeBaseFrequencies

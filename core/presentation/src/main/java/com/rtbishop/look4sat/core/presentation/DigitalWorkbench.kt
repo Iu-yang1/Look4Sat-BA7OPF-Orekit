@@ -289,7 +289,7 @@ private fun DigitalReferenceControl(
     val rx = radio.nominalRxFrequencyHz
     val tx = radio.txBaseFrequencyHz ?: radio.nominalTxFrequencyHz
     var editing by rememberSaveable(panel.pass?.catNum, radio.selectedTransponder?.uuid) { mutableStateOf(false) }
-    val enabled = rx != null && !radio.frequencyEditingLocked && !transmitting
+    val enabled = rx != null && radio.selectedTransponder!=null && !radio.referenceEditingLocked && !transmitting
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.small) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled) { editing = true }
@@ -305,6 +305,7 @@ private fun DigitalReferenceControl(
             Icon(painterResource(R.drawable.ic_edit), null, modifier = Modifier.size(20.dp))
         }
     }
+    RadioReferenceSaveStatus(radio.referenceSaveState)
     if (editing) key(panel.pass?.catNum, radio.selectedTransponder?.uuid) {
         var rxText by rememberSaveable { mutableStateOf(rx?.let { BigDecimal.valueOf(it, 6).toPlainString() }.orEmpty()) }
         var txText by rememberSaveable { mutableStateOf(tx?.let { BigDecimal.valueOf(it, 6).toPlainString() }.orEmpty()) }

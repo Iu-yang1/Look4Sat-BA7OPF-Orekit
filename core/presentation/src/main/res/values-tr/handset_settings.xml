@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handset_settings">El telsizi ayarları</string>
+    <string name="handset_tracking_parameters">Takip parametreleri</string>
+    <string name="handset_ephemeris">Önceden hesaplanan geçişler</string>
+    <string name="handset_select_satellite">Önce takip sayfasında bir uydu ve transponder seçin.</string>
+    <string name="reference_save_policy">Telefona kaydedilir. Telsize otomatik kaydetmek için bağlanıp ilgili uyduyu seçin.</string>
+    <string name="reference_saved_phone">Telefona kaydedildi</string>
+    <string name="reference_saving_radio">Telefona kaydedildi; telsize kaydediliyor…</string>
+    <string name="reference_saved_radio">Telefona ve telsize kaydedildi</string>
+    <string name="reference_radio_failed">Telefona kaydedildi. Telsize kayıt başarısız; yeniden kaydederek deneyin.</string>
+    <string name="reference_radio_upgrade">Telefona kaydedildi. Uydu yuvasına kaydetmek için telsiz yazılımını güncelleyin.</string>
+</resources>

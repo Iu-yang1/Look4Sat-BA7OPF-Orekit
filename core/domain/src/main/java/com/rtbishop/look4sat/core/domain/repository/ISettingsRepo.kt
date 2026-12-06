@@ -112,6 +112,8 @@ interface ISettingsRepo {
     fun updateRadioControlSettings(settings: RadioControlSettings)
     fun getRadioBaseFrequencies(transponderUuid: String): RadioBaseFrequencies? = null
     fun setRadioBaseFrequencies(transponderUuid: String, bases: RadioBaseFrequencies): Boolean = true
+    fun radioBaseFrequenciesPending(transponderUuid: String): Boolean = false
+    fun markRadioBaseFrequenciesSynced(transponderUuid: String, bases: RadioBaseFrequencies): Boolean = true
     //endregion
 
     //region # Per-satellite calculator offset settings

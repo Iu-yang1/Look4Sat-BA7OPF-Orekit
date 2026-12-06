@@ -138,7 +138,7 @@ class JttyViewModel(private val container: IMainContainer): ViewModel() {
     }
     fun onAction(action: JttyAction) {
         when(action) {
-            is JttyAction.SetBases -> if (!state.value.busy && !state.value.radio.frequencyEditingLocked) {
+            is JttyAction.SetBases -> if (!state.value.busy && !state.value.radio.referenceEditingLocked) {
                 container.radioTrackingService.setBaseFrequencies(action.value)
             }
             is JttyAction.AudioSettings -> launch {

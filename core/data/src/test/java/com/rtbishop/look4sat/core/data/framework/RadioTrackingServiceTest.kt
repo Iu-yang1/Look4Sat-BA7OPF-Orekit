@@ -949,6 +949,26 @@ class RadioTrackingServiceTest {
         second.close()
     }
 
+    @Test fun phoneReferenceSaveWorksAfterAnUnknownRemoteDisconnectWithoutSendingCommands()=runTest {
+        val remote=remoteFixtureState()
+        val tx=FakeRadioController(remote=remote)
+        val fixture=Fixture(backgroundScope,tx,FakeRadioController(),
+            radioModel=RadioControlSettings.MODEL_QUANSHENG_UVK1,splitMode=true)
+        fixture.service.connectRadios();fixture.startTracking();runCurrent()
+        remote.value=remote.value.copy(connected=false,transmitStateKnown=false,txSource=2)
+        runCurrent()
+        tx.isConnected=false
+        val before=tx.operations.toList()
+        val bases=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(435109000,145909000)
+        fixture.service.setBaseFrequencies(bases);runCurrent()
+        assertEquals(bases,fixture.settings.savedBases[fixture.transponder.uuid])
+        assertEquals(bases.rxHz,fixture.service.state.value.nominalRxFrequencyHz)
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.ReferenceSaveState.PHONE,
+            fixture.service.state.value.referenceSaveState)
+        assertEquals(before,tx.operations)
+        fixture.close()
+    }
+
     @Test fun savedReferencesAreIsolatedAndNeverRestoreAnUplinkForReceiveOnlyTransponders() = runTest {
         val fixture=Fixture(backgroundScope,FakeRadioController(),FakeRadioController())
         val bases=com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(435108000,145908000)
@@ -1774,6 +1794,83 @@ class RadioTrackingServiceTest {
     }
 
     @Test
+    fun ic820Ft4IdleUpdatesOnlyRxAndPreparesTxBeforeKeying() = runTest {
+        var now = 1_000_000L
+        val tx = FakeRadioController().also { it.atomicPairSupported = true }
+        val fixture = Fixture(backgroundScope, tx, FakeRadioController(),
+            nowProvider = { now }, radioModel = RadioControlSettings.MODEL_ICOM_IC820, splitMode = true)
+        val settings = fixture.settings.radioControlSettings
+        settings.value = settings.value.copy(ptt = com.rtbishop.look4sat.core.domain.model.RadioPttSettings(
+            method = com.rtbishop.look4sat.core.domain.model.RadioPttMethod.VOX))
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        val protection = fixture.service.protectFt4Waveforms()
+        tx.operations.clear()
+        now = 1_003_500L
+        advanceTimeBy(3_500L)
+        runCurrent()
+        assertTrue(tx.operations.any { it.startsWith("pair:") && it.endsWith(":null") })
+        assertFalse(tx.operations.any { it.startsWith("ptt:") })
+
+        tx.operations.clear()
+        val lease = fixture.service.beginTransmit(fixture.request(150L, waveformStartUtcMillis = 1_005_500L).copy(
+            ft4CatWindow = com.rtbishop.look4sat.core.domain.ft4.Ft4CatWindow(1_005_000L)))
+        assertTrue(tx.operations.any { it.startsWith("pair:") && !it.endsWith(":null") })
+        assertFalse(tx.operations.any { it.startsWith("ptt:") })
+        fixture.service.confirmTransmitReady(lease)
+        val prepared = tx.operations.toList()
+        now = 1_006_000L
+        advanceTimeBy(2_500L)
+        runCurrent()
+        assertEquals(prepared, tx.operations)
+        fixture.service.endTransmit(lease)
+        protection.close()
+        tx.operations.clear()
+        now = 1_011_000L
+        advanceTimeBy(5_000L)
+        runCurrent()
+        assertTrue(tx.operations.any { it.startsWith("pair:") && !it.endsWith(":null") })
+        fixture.close()
+    }
+
+    @Test
+    fun ic820RxDialUsesTheWrittenDopplerAndRebuildsTheInvertedPair() = runTest {
+        for (inverted in listOf(false, true)) {
+            var now = 1_000_000L
+            val tx = FakeRadioController().also { it.atomicPairSupported = true }
+            val fixture = Fixture(backgroundScope, tx, FakeRadioController(),
+                nowProvider = { now }, radioModel = RadioControlSettings.MODEL_ICOM_IC820, splitMode = true)
+            fixture.transponder = fixture.transponder.copy(
+                uplinkHigh = fixture.nominalTxHz + 10_000L, isInverted = inverted,
+                uplinkMode = if (inverted) "LSB" else "USB")
+            fixture.settings.radioControlSettings.value =
+                fixture.settings.radioControlSettings.value.copy(dialSettleMillis = 0L)
+            fixture.settings.setSatelliteOffset(12_345, "1.25")
+            fixture.service.connectRadios()
+            fixture.startTracking()
+            runCurrent()
+            val original = fixture.service.state.value
+            val nominalRx = checkNotNull(original.nominalRxFrequencyHz)
+            val writtenRx = tx.frequencyHz
+            tx.frequencyHz += 1_000L
+            // Simulate a late poll at a different radial velocity.
+            fixture.satelliteRepo.positionAt = { fixture.position.copy(distanceRate = -2.0) }
+            now += 2_100L
+            advanceTimeBy(2_100L)
+            runCurrent()
+            val expectedRx = checkNotNull(com.rtbishop.look4sat.core.domain.utility.DialFrequencyReference(
+                nominalRx, writtenRx).nominalFor(writtenRx + 1_000L))
+            val expectedTx = com.rtbishop.look4sat.core.domain.utility.TransponderMapper.mapDownlinkToUplink(
+                expectedRx - 1_250L, fixture.transponder)
+            assertEquals(expectedRx, fixture.service.state.value.nominalRxFrequencyHz)
+            assertEquals(expectedTx, fixture.service.state.value.txBaseFrequencyHz)
+            assertFalse(tx.operations.any { it.startsWith("ptt:") })
+            fixture.close()
+        }
+    }
+
+    @Test
     fun ic820CanKeepCatConnectedWhileVoxControlsTheDigitalLease() = runTest {
         val tx = FakeRadioController()
         val fixture = Fixture(backgroundScope, tx, FakeRadioController(),
@@ -2217,7 +2314,9 @@ class RadioTrackingServiceTest {
             clock = FixedClock(nowProvider),
             controllerFactory = if (realControllers) null else { _, address -> if (address == "TX") tx else rx },
             diagnostics = diagnostics,
-            transportFactory = transportFactory
+            transportFactory = transportFactory,
+            settingsDispatcher=checkNotNull(scope.coroutineContext[kotlin.coroutines.ContinuationInterceptor]
+                as? kotlinx.coroutines.CoroutineDispatcher)
         )
 
         fun startTracking(base: Long? = nominalTxHz) {
@@ -2283,7 +2382,11 @@ private class FakeRadioController(
     var physicalPtt:Boolean?=false
     override suspend fun readPttState()=physicalPtt
     override val remoteState get() = remote
-    override val supportsAtomicPair get() = remote != null
+    var atomicPairSupported = false
+    override val supportsAtomicPair get() = remote != null || atomicPairSupported
+    override suspend fun readTrackingFrequencies(allowBandExchange: Boolean) =
+        if (atomicPairSupported) com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
+            frequencyHz, txFrequencyHz) else null
     override suspend fun updateTrackingBases(bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies):Boolean {
         if(remote?.value?.capabilities?.satelliteProfiles==true) {
             operations+="bases:${bases.rxHz}:${bases.txHz}"
@@ -2293,6 +2396,11 @@ private class FakeRadioController(
     }
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult {
         operations += "pair:$rxHz:$txHz"
+        if (atomicPairSupported && remote == null) {
+            frequencyHz = rxHz
+            if (txHz != null) txFrequencyHz = txHz
+            return FrequencyPairResult.APPLIED
+        }
         if (remote?.value?.txSource != 0) return FrequencyPairResult.FAILED
         frequencyHz = rxHz; txFrequencyHz = txHz ?: 0
         remote.value = remote.value.copy(rxFrequencyHz = rxHz, txFrequencyHz = txHz, txEnabled = txHz != null)

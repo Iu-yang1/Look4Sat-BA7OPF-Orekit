@@ -23,10 +23,20 @@ internal fun readRadioBaseFrequencies(preferences: SharedPreferences, uuid: Stri
     } catch (_: Exception) { null }
 }
 
-internal fun writeRadioBaseFrequencies(preferences: SharedPreferences, uuid: String, bases: RadioBaseFrequencies): Boolean {
+@Synchronized
+internal fun writeRadioBaseFrequencies(preferences: SharedPreferences, uuid: String, bases: RadioBaseFrequencies,
+                                       pending: Boolean = true): Boolean {
     require(uuid.isNotBlank() && bases.valid())
     val json = JSONObject().put("version", 1).put("rxHz", bases.rxHz)
-        .put("txHz", bases.txHz ?: JSONObject.NULL)
+        .put("txHz", bases.txHz ?: JSONObject.NULL).put("pendingRadio", pending)
     // Edits run on the control worker; complete the disk write before reporting acceptance.
     return preferences.edit().putString(BASE_KEY_PREFIX + uuid, json.toString()).commit()
 }
+
+internal fun radioBaseFrequenciesPending(preferences: SharedPreferences, uuid: String): Boolean =
+    runCatching { JSONObject(preferences.getString(BASE_KEY_PREFIX + uuid, null) ?: return false)
+        .optBoolean("pendingRadio", false) }.getOrDefault(false)
+
+@Synchronized
+internal fun markRadioBaseFrequenciesSynced(preferences: SharedPreferences, uuid: String, bases: RadioBaseFrequencies): Boolean =
+    readRadioBaseFrequencies(preferences, uuid)==bases && writeRadioBaseFrequencies(preferences, uuid, bases, pending=false)

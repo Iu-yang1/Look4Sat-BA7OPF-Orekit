@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handset_settings">Handset settings</string>
+    <string name="handset_tracking_parameters">Tracking parameters</string>
+    <string name="handset_ephemeris">Precomputed passes</string>
+    <string name="handset_select_satellite">Select a satellite and transponder on the tracking page first.</string>
+    <string name="reference_save_policy">Save on this phone. Connect and select the matching satellite to save to the radio automatically.</string>
+    <string name="reference_saved_phone">Saved on this phone</string>
+    <string name="reference_saving_radio">Saved on this phone; saving to radio…</string>
+    <string name="reference_saved_radio">Saved on this phone and radio</string>
+    <string name="reference_radio_failed">Saved on this phone. Radio save failed; save again to retry.</string>
+    <string name="reference_radio_upgrade">Saved on this phone. Update the radio firmware to save to its satellite slot.</string>
+</resources>

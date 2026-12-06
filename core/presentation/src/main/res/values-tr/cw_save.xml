@@ -1,0 +1,9 @@
+<resources>
+    <string name="cw_save_to_radio">Telsize kaydet</string>
+    <string name="cw_save_upgrade">CW ayarlarını doğrudan kaydetmek için telsiz yazılımını güncelleyin.</string>
+    <string name="cw_save_busy">Kaydediliyor ve doğrulanıyor…</string>
+    <string name="cw_save_done">Telsize kaydedildi.</string>
+    <string name="cw_save_failed">Kayıt doğrulanamadı. Yeniden bağlanıp telsiz ayarlarını kontrol edin.</string>
+    <string name="cw_options_unavailable">CW ayarlarını okumak için telsizi bağlayın.</string>
+    <string name="rc_cw_save_on_radio">Doğrudan telsizin geçerli profiline kaydedin.</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handset_settings">手台设置</string>
+    <string name="handset_tracking_parameters">跟踪参数</string>
+    <string name="handset_ephemeris">预计算过境</string>
+    <string name="handset_select_satellite">请先在追踪页选择卫星与转发器。</string>
+    <string name="reference_save_policy">先保存到手机，连接并选中对应卫星后自动保存到电台。</string>
+    <string name="reference_saved_phone">已保存到手机</string>
+    <string name="reference_saving_radio">已保存到手机，正在写入电台…</string>
+    <string name="reference_saved_radio">已保存到手机和电台</string>
+    <string name="reference_radio_failed">已保存到手机；电台写入失败，再次保存可重试。</string>
+    <string name="reference_radio_upgrade">已保存到手机；请更新手台固件以保存到卫星槽位。</string>
+</resources>

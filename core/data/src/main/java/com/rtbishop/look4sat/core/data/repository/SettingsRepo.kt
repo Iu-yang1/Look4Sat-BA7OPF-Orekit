@@ -1671,6 +1671,9 @@ class SettingsRepo(
 
     override fun setRadioBaseFrequencies(transponderUuid: String, bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies) =
         writeRadioBaseFrequencies(preferences, transponderUuid, bases)
+    override fun radioBaseFrequenciesPending(transponderUuid: String) = radioBaseFrequenciesPending(preferences, transponderUuid)
+    override fun markRadioBaseFrequenciesSynced(transponderUuid: String, bases: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies) =
+        markRadioBaseFrequenciesSynced(preferences, transponderUuid, bases)
     private val keyLegacySatelliteOffsetPrefix = "offset_khz_"
 
     override fun getSatelliteOffset(catnum: Int): String {
