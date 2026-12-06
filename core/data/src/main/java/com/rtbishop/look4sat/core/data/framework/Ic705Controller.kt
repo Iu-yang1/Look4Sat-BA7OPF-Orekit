@@ -77,6 +77,14 @@ class Ic705Controller(
     private val ioMutex = Mutex()
     private var civSession: Ic705CivSession? = null
     private var duplexModeEnabled = false
+    private val verifiesSatellitePair get() = usesDedicatedSatelliteMode && ownsSatelliteLayout
+    private val ownsSatelliteLayout get() = variant in setOf(
+        IcomCivVariant.IC910, IcomCivVariant.IC9700, IcomCivVariant.IC9100
+    )
+    private var originalSatellite: Boolean? = null
+    private var originalSplit: Boolean? = null
+    private var lastSatelliteWrite: Boolean? = null
+    private var lastSplitWrite: Boolean? = null
 
     /** Time budget (ms) to wait for a response amid broadcast noise. */
     private var handshaking = false
@@ -121,6 +129,11 @@ class Ic705Controller(
 
     override suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
         if (isConnected) return@withContext true
+        originalSatellite = null
+        originalSplit = null
+        lastSatelliteWrite = null
+        lastSplitWrite = null
+        duplexModeEnabled = false
         legacyResyncRequired = false
         ic820PairReady = false
         ic820LastRxHz = null
@@ -152,6 +165,7 @@ class Ic705Controller(
                     // Do not send 07 without a selector: it can leave the operator's
                     // satellite preset. The IC-820H has no CI-V SAT-mode command.
                      IcomCivVariant.IC820, IcomCivVariant.IC821, IcomCivVariant.IC9100,
+                     IcomCivVariant.IC910, IcomCivVariant.IC9700,
                      IcomCivVariant.SINGLE_LEG, IcomCivVariant.LEGACY_SINGLE_LEG -> readFrequencyAndMode() != null
                     else -> ioMutex.withLock {
                         sendAndWaitAck(IcomCivProtocol.buildEnterVfoModeCommand())
@@ -213,7 +227,14 @@ class Ic705Controller(
             if (isConnected && variant != IcomCivVariant.IC820) {
                 withTimeoutOrNull(PTT_OFF_TIMEOUT_MS) { pttOff() }
             }
-            if (isConnected && duplexModeEnabled) {
+            if (isConnected && ownsSatelliteLayout) {
+                val restored = withTimeoutOrNull(DUPLEX_OFF_TIMEOUT_MS) {
+                    ioMutex.withLock { restoreSatelliteLayoutLocked() }
+                    true
+                }
+                if (restored != true) diagnose("satellite/restore-timeout",
+                    "Original layout restoration did not complete before disconnect", ControlDiagnosticSeverity.ERROR)
+            } else if (isConnected && duplexModeEnabled) {
                 withTimeoutOrNull(DUPLEX_OFF_TIMEOUT_MS) { setSplitMode(enabled = false) }
             }
             civSession?.close()
@@ -232,6 +253,10 @@ class Ic705Controller(
             ic820DirectWriteVerified = false
             ic820FastCycles = 0
             duplexModeEnabled = false
+            originalSatellite = null
+            originalSplit = null
+            lastSatelliteWrite = null
+            lastSplitWrite = null
             isConnected = false
             Log.i(tag, "Disconnected from $deviceAddress")
         }
@@ -246,7 +271,7 @@ class Ic705Controller(
             val cmd = IcomCivProtocol.buildSetFreqCommand(frequencyHz)
             Log.d(tag, "CMD setFreq → ${commandHex(cmd)}")
             sendAndWaitAck(cmd) &&
-                (variant != IcomCivVariant.IC820 || readFrequencyLocked() == frequencyHz)
+                (variant != IcomCivVariant.IC820 && !ownsSatelliteLayout || readFrequencyLocked() == frequencyHz)
         }
     }
 
@@ -385,11 +410,14 @@ class Ic705Controller(
 
     // ── IRadioController – Icom duplex operations ──────────────────────────
 
-    override val supportsAtomicPair: Boolean get() = variant == IcomCivVariant.IC820
+    override val supportsAtomicPair: Boolean get() = variant == IcomCivVariant.IC820 || verifiesSatellitePair
 
     override suspend fun tuneAndReadTrackingFrequencies(
         rxHz: Long, txHz: Long?
     ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? = withContext(Dispatchers.IO) {
+        if (verifiesSatellitePair) return@withContext ioMutex.withLock {
+            tuneSatellitePairLocked(rxHz, txHz)
+        }
         if (variant != IcomCivVariant.IC820 || ic820Band(rxHz) == null ||
             txHz != null && ic820Band(txHz) == null) return@withContext null
         ioMutex.withLock { tuneAndReadIc820PairLocked(rxHz, txHz) }
@@ -458,6 +486,9 @@ class Ic705Controller(
         allowBandExchange: Boolean
     ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? =
         withContext(Dispatchers.IO) {
+            if (verifiesSatellitePair) return@withContext ioMutex.withLock {
+                tuneSatellitePairLocked(null, null)
+            }
             if (variant != IcomCivVariant.IC820) return@withContext null
             ioMutex.withLock {
                 if (!allowBandExchange && !ic820FastSubAccess) return@withLock null
@@ -714,6 +745,10 @@ class Ic705Controller(
      */
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult =
         withContext(Dispatchers.IO) {
+            if (verifiesSatellitePair) return@withContext ioMutex.withLock {
+                if (tuneSatellitePairLocked(rxHz, txHz) != null) FrequencyPairResult.APPLIED
+                else FrequencyPairResult.FAILED
+            }
             if (variant != IcomCivVariant.IC820) return@withContext FrequencyPairResult.UNSUPPORTED
             if (ic820Band(rxHz) == null || (txHz != null && ic820Band(txHz) == null))
                 return@withContext FrequencyPairResult.FAILED
@@ -907,16 +942,19 @@ class Ic705Controller(
     override suspend fun setSplitMode(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
         if (variant == IcomCivVariant.IC821) return@withContext enabled == usesDedicatedSatelliteMode
         ioMutex.withLock {
+            if (ownsSatelliteLayout && originalSatellite == null) {
+                val satellite = readDedicatedSatelliteModeLocked() ?: return@withLock false
+                val split = readOrdinarySplitLocked() ?: return@withLock false
+                originalSatellite = satellite
+                originalSplit = split
+            }
             val configured = if (usesDedicatedSatelliteMode) {
-                if (enabled && !setOrdinarySplitLocked(enabled = false)) {
-                    Log.w(tag, "Ordinary split OFF was not acknowledged before satellite mode")
-                }
+                if (enabled && !setOrdinarySplitLocked(enabled = false)) return@withLock false
                 setDedicatedSatelliteModeLocked(enabled)
             } else {
                 if (variant in setOf(IcomCivVariant.IC910, IcomCivVariant.IC9700, IcomCivVariant.IC9100) &&
                     !setDedicatedSatelliteModeLocked(enabled = false)) {
-                    // Fallback must remain usable even when the optional SAT command is unsupported.
-                    Log.w(tag, "Satellite mode OFF was not verified; continuing with ordinary split")
+                    return@withLock false
                 }
                 setOrdinarySplitLocked(enabled)
             }
@@ -991,6 +1029,9 @@ class Ic705Controller(
      * change which VFO is selected, so this remains the RX target while keyed.
      */
     override suspend fun setWorkingFrequency(frequencyHz: Long): Boolean = withContext(Dispatchers.IO) {
+        if (verifiesSatellitePair) return@withContext ioMutex.withLock {
+            tuneSatellitePairLocked(frequencyHz, null) != null
+        }
         if (variant == IcomCivVariant.IC820) {
             if (ic820Band(frequencyHz) == null) return@withContext false
             return@withContext setTrackingFrequencies(frequencyHz, null) == FrequencyPairResult.APPLIED
@@ -999,13 +1040,15 @@ class Ic705Controller(
             return@withContext ioMutex.withLock {
                 sendAndWaitAck(selectVfoCommand(vfoA = true)) &&
                     sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(frequencyHz)) &&
-                    (variant != IcomCivVariant.IC820 || readFrequencyLocked() == frequencyHz)
+                    (!ownsSatelliteLayout || readFrequencyLocked() == frequencyHz)
             }
         }
         Log.d(tag, "setWorkingFrequency (0x25/00): ${frequencyHz}Hz")
         val cmd = IcomCivProtocol.buildSetWorkingFreqCommand(frequencyHz)
         Log.d(tag, "CMD setWorkingFreq → ${commandHex(cmd)}")
-        ioMutex.withLock { sendAndWaitAck(cmd) }
+        ioMutex.withLock {
+            sendAndWaitAck(cmd) && (!ownsSatelliteLayout || verifyVfoFrequencyLocked(true, frequencyHz))
+        }
     }
 
     /**
@@ -1013,6 +1056,9 @@ class Ic705Controller(
      * Sent every tracking cycle in split mode alongside [setWorkingFrequency].
      */
     override suspend fun setTxVfoFrequency(frequencyHz: Long): Boolean = withContext(Dispatchers.IO) {
+        if (verifiesSatellitePair) return@withContext ioMutex.withLock {
+            tuneSatellitePairLocked(null, frequencyHz) != null
+        }
         if (variant == IcomCivVariant.IC820) {
             if (ic820Band(frequencyHz) == null) return@withContext false
             return@withContext ioMutex.withLock {
@@ -1027,7 +1073,7 @@ class Ic705Controller(
                 val frequencySet = try {
                     sendAndWaitAck(selectVfoCommand(vfoA = false)) &&
                         sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(frequencyHz)) &&
-                        (variant != IcomCivVariant.IC820 || readFrequencyLocked() == frequencyHz)
+                        (!ownsSatelliteLayout || readFrequencyLocked() == frequencyHz)
                 } finally {
                     rxRestored = restoreRxVfo()
                 }
@@ -1038,8 +1084,18 @@ class Ic705Controller(
         val cmd = IcomCivProtocol.buildSetUnselectedVfoFreqCommand(frequencyHz)
         Log.d(tag, "CMD setTxVfoFreq → ${commandHex(cmd)}")
         ioMutex.withLock {
-            sendAndWaitAck(cmd)
+            sendAndWaitAck(cmd) && (!ownsSatelliteLayout || verifyVfoFrequencyLocked(false, frequencyHz))
         }
+    }
+
+    private suspend fun verifyVfoFrequencyLocked(selected: Boolean, frequencyHz: Long): Boolean {
+        val command = if (selected) IcomCivProtocol.buildReadWorkingFreqCommand()
+            else IcomCivProtocol.buildReadTxVfoFreqCommand()
+        val selector = if (selected) IcomCivProtocol.SUB_SELECTED_VFO else IcomCivProtocol.SUB_UNSELECTED_VFO
+        val payload = sendAndReadResponse(command, IcomCivProtocol.CMD_SELECTED_VFO_FREQ) {
+            it.firstOrNull() == selector
+        } ?: return false
+        return IcomCivProtocol.parseVfoFrequencyPayload(payload, selected) == frequencyHz
     }
 
     /**
@@ -1468,13 +1524,72 @@ class Ic705Controller(
         sendAndWaitAck(selectVfoCommand(vfoA = true))
     }
 
+    /** Verify both legs after the final write: SAT tracing can also move the other band. */
+    private suspend fun tuneSatellitePairLocked(
+        rxHz: Long?, txHz: Long?
+    ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? {
+        if (!isConnected || rxHz != null && rxHz <= 0 || txHz != null && txHz <= 0) return null
+        var result: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? = null
+        var restored = false
+        try {
+            if (!sendAndWaitAck(selectVfoCommand(true))) return null
+            val originalRx = readFrequencyLocked() ?: return null
+            if (!sendAndWaitAck(selectVfoCommand(false))) return null
+            val originalTx = readFrequencyLocked() ?: return null
+            val targetRx = rxHz ?: originalRx
+            val targetTx = txHz ?: originalTx
+            if (txHz != null && txHz != originalTx &&
+                !sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(txHz))) return null
+            if (!sendAndWaitAck(selectVfoCommand(true))) return null
+            if (rxHz != null && rxHz != originalRx &&
+                !sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(rxHz))) return null
+            val actualRx = readFrequencyLocked() ?: return null
+            if (!sendAndWaitAck(selectVfoCommand(false))) return null
+            val actualTx = readFrequencyLocked() ?: return null
+            if (actualRx == targetRx && actualTx == targetTx) {
+                result = com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(actualRx, actualTx)
+            } else {
+                diagnose("frequency/pair-readback", "expected=$targetRx/$targetTx actual=$actualRx/$actualTx",
+                    ControlDiagnosticSeverity.ERROR)
+            }
+        } finally {
+            restored = restoreRxVfo()
+            if (!restored) closeFailedConnection("MAIN RX access could not be restored")
+        }
+        return result.takeIf { restored }
+    }
+
+    private suspend fun readOrdinarySplitLocked(): Boolean? {
+        val payload = sendAndReadResponse(IcomCivProtocol.buildReadSplitModeCommand(), IcomCivProtocol.CMD_DUPLEX_SPLIT)
+        return when (payload?.singleOrNull()?.toInt()) { 0 -> false; 1 -> true; else -> null }
+    }
+
+    private suspend fun restoreSatelliteLayoutLocked() {
+        // Preserve operator changes made after our last write; never guess an unknown original.
+        lastSatelliteWrite?.let { owned ->
+            val original = originalSatellite
+            if (original != null && readDedicatedSatelliteModeLocked() == owned && owned != original &&
+                !setDedicatedSatelliteModeLocked(original)) {
+                diagnose("satellite/restore", "Original SAT state could not be restored", ControlDiagnosticSeverity.ERROR)
+            }
+        }
+        lastSplitWrite?.let { owned ->
+            val original = originalSplit
+            if (original != null && readOrdinarySplitLocked() == owned && owned != original &&
+                !setOrdinarySplitLocked(original)) {
+                diagnose("split/restore", "Original split state could not be restored", ControlDiagnosticSeverity.ERROR)
+            }
+        }
+    }
+
     private suspend fun setOrdinarySplitLocked(enabled: Boolean): Boolean {
         val command = if (variant == IcomCivVariant.IC820) {
             IcomCivProtocol.buildIc820SplitModeCommand(enabled)
         } else IcomCivProtocol.buildSplitModeCommand(enabled)
         Log.d(tag, "CMD split ${if (enabled) "ON" else "OFF"} → ${commandHex(command)}")
+        if (ownsSatelliteLayout) lastSplitWrite = enabled
         if (!sendAndWaitAck(command)) return false
-        if (variant != IcomCivVariant.IC705) return true
+        if (variant != IcomCivVariant.IC705 && !ownsSatelliteLayout) return true
         val payload = sendAndReadResponse(IcomCivProtocol.buildReadSplitModeCommand(), IcomCivProtocol.CMD_DUPLEX_SPLIT)
         val verified = payload?.singleOrNull() == (if (enabled) 1 else 0).toByte()
         if (!verified) diagnose("split/readback", "requested=$enabled readback=${payload?.let(IcomCivProtocol::toHex) ?: "missing"}", ControlDiagnosticSeverity.ERROR)
@@ -1482,27 +1597,30 @@ class Ic705Controller(
     }
 
     private suspend fun setDedicatedSatelliteModeLocked(enabled: Boolean): Boolean {
+        val command = if (variant == IcomCivVariant.IC9700 || variant == IcomCivVariant.IC9100)
+            IcomCivProtocol.buildSatelliteModeCommand(enabled)
+        else IcomCivProtocol.buildIc910SatelliteModeCommand(enabled)
+        if (ownsSatelliteLayout) lastSatelliteWrite = enabled
+        return sendAndWaitAck(command) && readDedicatedSatelliteModeLocked() == enabled
+    }
+
+    private suspend fun readDedicatedSatelliteModeLocked(): Boolean? {
         val responseCommand: Byte
         val responseSubcommand: Byte
-        val writeCommand: ByteArray
         val readCommand: ByteArray
         if (variant == IcomCivVariant.IC9700 || variant == IcomCivVariant.IC9100) {
             responseCommand = IcomCivProtocol.CMD_MISC_SETTING
             responseSubcommand = IcomCivProtocol.SUB_SATELLITE_MODE
-            writeCommand = IcomCivProtocol.buildSatelliteModeCommand(enabled)
             readCommand = IcomCivProtocol.buildReadSatelliteModeCommand()
         } else {
             responseCommand = IcomCivProtocol.CMD_MEMORY_CONTROL
             responseSubcommand = IcomCivProtocol.SUB_IC910_SATELLITE_MODE
-            writeCommand = IcomCivProtocol.buildIc910SatelliteModeCommand(enabled)
             readCommand = IcomCivProtocol.buildReadIc910SatelliteModeCommand()
         }
-        Log.d(tag, "CMD satellite ${if (enabled) "ON" else "OFF"} → ${commandHex(writeCommand)}")
-        if (!sendAndWaitAck(writeCommand)) return false
         val payload = sendAndReadResponse(readCommand, responseCommand) {
             it.firstOrNull() == responseSubcommand
-        } ?: return false
-        return IcomCivProtocol.parseSatelliteModeState(payload, responseSubcommand) == enabled
+        } ?: return null
+        return IcomCivProtocol.parseSatelliteModeState(payload, responseSubcommand)
     }
 
     private suspend fun readFrequencyLocked(): Long? {

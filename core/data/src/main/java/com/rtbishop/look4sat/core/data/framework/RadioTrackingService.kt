@@ -937,6 +937,9 @@ class RadioTrackingService(
             val requestedRx = calculatorPair?.rxHz ?: rxBase?.let(position::getDownlinkFreq)
             val nativePair = split && controller.supportsAtomicPair && requestedRx != null &&
                 (control.radioModel == RadioControlSettings.MODEL_ICOM_IC820 ||
+                    control.radioModel == RadioControlSettings.MODEL_ICOM_IC910 ||
+                    control.radioModel == RadioControlSettings.MODEL_ICOM_IC9700 ||
+                    control.radioModel == RadioControlSettings.MODEL_ICOM_IC9100 ||
                     control.radioModel == RadioControlSettings.MODEL_YAESU_FT817)
             val verifiedPair = if (nativePair && catBudget != null) {
                 controller.tuneAndReadTrackingFrequencies(checkNotNull(requestedRx), requestedFrequency)
@@ -2242,7 +2245,9 @@ class RadioTrackingService(
                             when (tx.setTrackingFrequenciesForReference(desiredRx, desiredTx,current.remoteRadio?.nativeProfileGeneration)) {
                                 FrequencyPairResult.APPLIED -> {
                                     observedTx = tx.remoteState?.value?.txFrequencyHz
+                                        ?: desiredTx?.let(tx::quantizeTrackingFrequency)
                                     observedRx = tx.remoteState?.value?.rxFrequencyHz
+                                        ?: tx.quantizeTrackingFrequency(desiredRx)
                                     lastSetTx = observedTx; lastSetRx = observedRx
                                 }
                                 FrequencyPairResult.HELD -> Unit

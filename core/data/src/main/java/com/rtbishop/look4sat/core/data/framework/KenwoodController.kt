@@ -80,10 +80,12 @@ internal class KenwoodController(
                 true
             }
             KenwoodModel.TS_2000 -> {
-                if (!link.write(if (enabled) "SA1010000" else "SA0")) return false
-                val value = link.query("SA", "SA")?.getOrNull(2)
-                if (value != if (enabled) '1' else '0') return false
+                val before = readSatelliteControls() ?: return false
+                val expected = if (enabled) satelliteControls(before, true) else "0" + before.drop(1)
+                if (!link.write(if (enabled) "SA$expected" else "SA0")) return false
+                if (readSatelliteControls() != expected) return false
                 satellite = enabled
+                if (enabled) rxSelected = true
                 true
             }
             else -> !enabled
@@ -95,8 +97,10 @@ internal class KenwoodController(
         val confirmed = when (model) {
             KenwoodModel.TS_790 -> verify("DC${if (satellite && vfoA) '1' else '0'}", "DC")
             KenwoodModel.TS_2000 -> if (satellite) {
-                link.write(if (vfoA) "SA1010000" else "SA1011000") &&
-                    link.query("SA", "SA")?.getOrNull(5) == if (vfoA) '0' else '1'
+                val before = readSatelliteControls() ?: return false
+                if (before[0] != '1') return false
+                val expected = satelliteControls(before, vfoA)
+                link.write("SA$expected") && readSatelliteControls() == expected
             } else verify("FR0", "FR")
             KenwoodModel.TS_990, KenwoodModel.TS_890 -> verify("CB0", "CB") && verify("TB0", "TB")
             KenwoodModel.TS_590, KenwoodModel.TS_590SG -> verify("FR0", "FR")
@@ -105,6 +109,20 @@ internal class KenwoodController(
         if (confirmed) rxSelected = vfoA
         return confirmed
     }
+
+    private suspend fun readSatelliteControls(): String? {
+        val response = link.query("SA", "SA") ?: return null
+        // The trailing eight-character memory name may be right-trimmed by the text link.
+        if (response.length !in 9..17 || !response.startsWith("SA")) return null
+        val controls = response.substring(2, 9)
+        if (controls[1] !in '0'..'9' ||
+            controls.indices.any { it != 1 && controls[it] !in '0'..'1' } ||
+            response.drop(9).any { it.code !in 32..126 }) return null
+        return controls
+    }
+
+    private fun satelliteControls(before: String, rxSelected: Boolean): String =
+        "1${before[1]}1${if (rxSelected) '0' else '1'}000"
 
     override suspend fun readFrequencyAndMode(): Pair<Long, String>? {
         val frequency = readSkyFrequency(rxSelected) ?: return null

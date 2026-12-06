@@ -1047,7 +1047,7 @@ class Ic705ControllerTest {
 
     @Test
     fun ic9700UsesSatelliteMainSubInsteadOfSelectedVfoCommands() = runTest {
-        val transport = ScriptedCivTransport(civAddress = 0xA2)
+        val transport = ScriptedCivTransport(civAddress = 0xA2, trackFrequencyWrites = true)
         val controller = Ic705Controller(
             bluetoothManager = null,
             deviceAddress = "USB",
@@ -1056,15 +1056,15 @@ class Ic705ControllerTest {
             variant = IcomCivVariant.IC9700
         )
         assertTrue(controller.connect())
+        transport.payloads.clear()
 
         assertTrue(controller.setSplitMode(true))
         assertTrue(controller.setSplitModes(rxMode = "USB", txMode = "FM"))
         assertTrue(controller.setWorkingFrequency(145_900_000L))
         assertTrue(controller.setTxVfoFrequency(435_100_000L))
 
-        val satelliteCommands = transport.payloads.drop(3)
-        assertEquals("0F:00", satelliteCommands.first())
-        assertEquals("16:5A:01", satelliteCommands[1])
+        val satelliteCommands = transport.payloads
+        assertEquals(listOf("16:5A", "0F", "0F:00", "0F", "16:5A:01", "16:5A"), satelliteCommands.take(6))
         assertTrue(satelliteCommands.contains("07:D0"))
         assertTrue(satelliteCommands.contains("07:D1"))
         assertFalse(satelliteCommands.any { it.startsWith("25:") || it.startsWith("26:") })
@@ -1072,7 +1072,7 @@ class Ic705ControllerTest {
 
     @Test
     fun ic9700RestoresMainWhenSubFrequencyCommandFails() = runTest {
-        val transport = ScriptedCivTransport(civAddress = 0xA2, acknowledgeSetFrequency = false)
+        val transport = ScriptedCivTransport(civAddress = 0xA2, acknowledgeSetFrequency = false, trackFrequencyWrites = true)
         val controller = Ic705Controller(
             bluetoothManager = null,
             deviceAddress = "USB",
@@ -1082,7 +1082,7 @@ class Ic705ControllerTest {
         )
         assertTrue(controller.connect())
 
-        assertFalse(controller.setTxVfoFrequency(435_100_000L))
+        assertFalse(controller.setTxVfoFrequency(435_105_000L))
         assertEquals("07:D0", transport.payloads.last())
     }
 
@@ -1103,7 +1103,7 @@ class Ic705ControllerTest {
         transport.payloads.clear()
 
         assertFalse(controller.setTxVfoFrequency(435_100_000L))
-        assertEquals(listOf("07:D1", "03", "07:D0"), transport.payloads)
+        assertEquals(listOf("07:D0", "03", "07:D1", "03", "07:D0"), transport.payloads)
         transport.payloads.clear()
 
         assertNull(controller.readTxVfoFrequency())
@@ -1122,12 +1122,13 @@ class Ic705ControllerTest {
             dedicatedSatelliteMode = false
         )
         assertTrue(controller.connect())
+        transport.payloads.clear()
 
         assertTrue(controller.setSplitMode(true))
         assertTrue(controller.setSplitModes(rxMode = "USB", txMode = "FM"))
 
-        val commands = transport.payloads.drop(3)
-        assertEquals(listOf("16:5A:00", "16:5A", "0F:01"), commands.take(3))
+        val commands = transport.payloads
+        assertEquals(listOf("16:5A", "0F", "16:5A:00", "16:5A", "0F:01", "0F"), commands.take(6))
         assertFalse(commands.any { it == "07:D0" || it == "07:D1" })
         assertTrue(commands.any { it.startsWith("26:00") })
         assertTrue(commands.any { it.startsWith("26:01") })
@@ -1135,7 +1136,7 @@ class Ic705ControllerTest {
 
     @Test
     fun ic910UsesDocumentedSatelliteCommandAndMainSubControl() = runTest {
-        val transport = ScriptedCivTransport(civAddress = 0x60)
+        val transport = ScriptedCivTransport(civAddress = 0x60, trackFrequencyWrites = true)
         val controller = Ic705Controller(
             bluetoothManager = null,
             deviceAddress = "USB",
@@ -1144,14 +1145,15 @@ class Ic705ControllerTest {
             variant = IcomCivVariant.IC910
         )
         assertTrue(controller.connect())
+        transport.payloads.clear()
 
         assertTrue(controller.setSplitMode(true))
         assertTrue(controller.setSplitModes(rxMode = "USB", txMode = "FM"))
         assertTrue(controller.setWorkingFrequency(435_100_000L))
         assertTrue(controller.setTxVfoFrequency(145_900_000L))
 
-        val commands = transport.payloads.drop(3)
-        assertEquals(listOf("0F:00", "1A:07:01", "1A:07"), commands.take(3))
+        val commands = transport.payloads
+        assertEquals(listOf("1A:07", "0F", "0F:00", "0F", "1A:07:01", "1A:07"), commands.take(6))
         assertTrue(commands.contains("07:D0"))
         assertTrue(commands.contains("07:D1"))
         assertFalse(commands.any { it.startsWith("25:") || it.startsWith("26:") })
@@ -1175,7 +1177,7 @@ class Ic705ControllerTest {
 
     @Test
     fun ic910OrdinarySplitFallbackAvoidsUnsupportedSelectedVfoCommands() = runTest {
-        val transport = ScriptedCivTransport(civAddress = 0x60)
+        val transport = ScriptedCivTransport(civAddress = 0x60, trackFrequencyWrites = true)
         val controller = Ic705Controller(
             bluetoothManager = null,
             deviceAddress = "USB",
@@ -1185,14 +1187,15 @@ class Ic705ControllerTest {
             dedicatedSatelliteMode = false
         )
         assertTrue(controller.connect())
+        transport.payloads.clear()
 
         assertTrue(controller.setSplitMode(true))
         assertTrue(controller.setSplitModes(rxMode = "USB", txMode = "FM"))
         assertTrue(controller.setWorkingFrequency(435_100_000L))
         assertTrue(controller.setTxVfoFrequency(145_900_000L))
 
-        val commands = transport.payloads.drop(3)
-        assertEquals(listOf("1A:07:00", "1A:07", "0F:01"), commands.take(3))
+        val commands = transport.payloads
+        assertEquals(listOf("1A:07", "0F", "1A:07:00", "1A:07", "0F:01", "0F"), commands.take(6))
         assertTrue(commands.contains("07:00"))
         assertTrue(commands.contains("07:01"))
         assertFalse(commands.any { it.startsWith("25:") || it.startsWith("26:") })
