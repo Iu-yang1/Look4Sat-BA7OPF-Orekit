@@ -33,7 +33,7 @@ class N76ControllerTest {
                 super.disconnect()
             }
         }
-        val radio = N76Controller(wire, scope, replyTimeoutMillis = 100, audio = audio)
+        val radio = N76Controller(wire, scope, replyTimeoutMillis = 300, audio = audio)
         try {
             assertTrue(radio.connect())
             failClose = true
@@ -326,7 +326,7 @@ class N76ControllerTest {
                 return true
             }
         }
-        val radio = N76Controller(wire, scope, replyTimeoutMillis = 100, audio = audio)
+        val radio = N76Controller(wire, scope, replyTimeoutMillis = 300, audio = audio)
         try {
             assertTrue(radio.connect()); ready(radio)
             radio.setTrackingFrequencies(435_000_000, 145_950_000)
@@ -583,7 +583,9 @@ class N76ControllerTest {
         block: suspend (N76Controller, SimulatedN76, ControlDiagnosticsBuffer) -> Unit) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val diagnostics = ControlDiagnosticsBuffer()
-        val radio = N76Controller(wire, scope, diagnostics, replyTimeoutMillis = 100, audio = audioFactory?.invoke(wire), options = { options }, recorder = recorder)
+        // The 46-byte settings reply needs eight fragmented reads; coarse Windows timers
+        // can exceed 100 ms even with immediate simulated replies. Production uses 1,000 ms.
+        val radio = N76Controller(wire, scope, diagnostics, replyTimeoutMillis = 300, audio = audioFactory?.invoke(wire), options = { options }, recorder = recorder)
         try { assertTrue(radio.connect()); block(radio, wire, diagnostics) }
         finally { radio.disconnect(); scope.cancel() }
     }
