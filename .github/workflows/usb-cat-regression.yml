@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Iu-yang1/uv-k1-k5v3-firmware-custom-look4sat
-          ref: c622358c94545149c9851c5a6ad889faf986d2b4
+          ref: 1a38bdeea00501df2d33f5062527a82a69f07406
           path: l4s-firmware
       - name: Build production C simulator
         working-directory: l4s-firmware
@@ -71,7 +71,8 @@ jobs:
           assert len(reports) == 1, 'Expected exactly one fresh C/Kotlin integration report'
           suite=ET.parse(reports[0]).getroot()
           names={case.attrib['name'] for case in suite.findall('testcase')}
-          expected={'kotlinControllerInteroperatesWithProductionCStateMachine', 'realKotlinImageCommitsInProductionCFirmwareAndSurvivesReconnect'}
+          expected={'kotlinControllerInteroperatesWithProductionCStateMachine', 'realKotlinImageCommitsInProductionCFirmwareAndSurvivesReconnect',
+                    'permanentReferencesInProductionCFirmwareSurviveReconnectAndRemainInTheirSlot'}
           assert expected <= names, (expected, names)
           assert int(suite.attrib['tests']) >= len(expected) and all(int(suite.attrib.get(k,'0'))==0 for k in ('failures','errors','skipped'))
           print('Production C/Kotlin integration executed without skips')
