@@ -14,6 +14,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Ftx1ControllerTest {
+    @Test fun ft991EntryAcceptsBothDocumentedModelsAndRejectsOtherYaesuIds() = runBlocking {
+        for ((identity, accepted) in listOf("ID0570;" to true, "ID0670;" to true,
+            "ID0840;" to false, "ID0571;" to false, "ID0570extra;" to false)) {
+            val link=Ftx1SimulatedTransport().apply { id=identity }
+            val radio=Ftx1Controller(link,replyTimeoutMillis=30,ft991=true)
+            assertEquals(identity,accepted,radio.connect())
+            assertFalse(link.commands.any {it.startsWith("TX1") || it.startsWith("VE")})
+            if(accepted) {
+                assertTrue(radio.setWorkingFrequency(145_905_000))
+                assertEquals(145_905_000L,radio.readWorkingFrequency())
+                assertTrue(radio.setMode("USB"))
+                assertEquals("USB",radio.readFrequencyAndMode()?.second)
+                assertTrue(radio.pttOn())
+                assertTrue(radio.pttOff())
+            }
+            radio.disconnect()
+            assertFalse(link.isConnected)
+        }
+    }
     @Test fun cancellingHandshakeClosesTheTransportWithoutStartingTransmission() = runBlocking {
         val link=Ftx1SimulatedTransport().apply { silent=true }
         val radio=Ftx1Controller(link)

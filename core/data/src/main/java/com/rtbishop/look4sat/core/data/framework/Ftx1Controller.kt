@@ -171,8 +171,9 @@ class Ftx1Controller(
         decoder.clear()
         // Identification must not change frequency, mode, power, VFO or TX.
         for(attempt in 1..3) {
-            val expectedId = if (ft991) "ID0670;" else "ID0840;"
-            if(query("ID;","ID") == expectedId && readFrequency(0)!=null) return true
+            val identity=query("ID;","ID")
+            val matches=if(ft991) identity=="ID0570;" || identity=="ID0670;" else identity=="ID0840;"
+            if(matches && readFrequency(0)!=null) return true
             if(!linkOpen) break
             if(attempt<3) delay(100L)
         }
