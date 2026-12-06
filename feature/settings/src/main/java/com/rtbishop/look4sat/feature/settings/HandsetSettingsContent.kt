@@ -51,9 +51,10 @@ internal fun HandsetSettingsContent(state: RadioTrackingState, step: String, onS
             onCancelSync={onAction(SettingsAction.CancelHandsetCwSync)})
         Text(stringResource(R.string.handset_ephemeris),style=MaterialTheme.typography.titleSmall)
         state.currentPass?.let {Text(it.name)} ?: Text(stringResource(R.string.handset_select_satellite))
-        if(state.offlineSyncProgress!=null) {
+        val uploadProgress=state.offlineSyncProgress
+        if(uploadProgress!=null) {
             LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
-            Text(stringResource(R.string.rc_l4s_offline_progress,state.offlineSyncProgress))
+            Text(stringResource(R.string.rc_l4s_offline_progress,uploadProgress))
             OutlinedButton(onClick={onAction(SettingsAction.CancelHandsetEphemeris)},
                 modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
                 Text(stringResource(R.string.rc_l4s_offline_cancel))
