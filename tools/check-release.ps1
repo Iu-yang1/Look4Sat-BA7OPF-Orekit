@@ -6,8 +6,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$originalAstroArchive = $env:ASTRO_TEST_DATA_ZIP
 Push-Location $root
 try {
+    if ([string]::IsNullOrWhiteSpace($env:ASTRO_TEST_DATA_ZIP)) {
+        $archive = @('dist/orekit-full/orekit-data.zip', 'dist/orekit-data/orekit-data.zip',
+            'core/data/src/main/assets/astronomy/orekit-data.zip') |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        if (!$archive) { throw 'No astronomy fixture is available for the backup regressions.' }
+        $env:ASTRO_TEST_DATA_ZIP = (Resolve-Path -LiteralPath $archive).Path
+    }
     if (!$IsWindows -and $PSVersionTable.PSEdition -ne 'Desktop') {
         throw 'The host JNI checks currently require Windows and GNU C++.'
     }
@@ -29,6 +37,7 @@ try {
         ':core:data:testDebugUnitTest', '--rerun',
         '--tests', '*Backup*Test', '--tests', '*Ft4*Test', '--tests', '*Jtty*Test',
         '--tests', '*Settings*Test', '--tests', '*Radio*Test', '--tests', '*ControllerTest',
+        '--tests', '*SatelliteControlRegressionTest',
         '--tests', '*Qso*Test', '--tests', '*Wavelog*Test', '--tests', '*LoTWKeyMaterialTest',
         ':core:presentation:testDebugUnitTest', '--rerun',
         ':feature:ft4:testDebugUnitTest', '--rerun',
@@ -105,4 +114,7 @@ try {
     if ($env:CI -eq 'true' -and $record.workingTreeDirty) { throw 'Checks modified tracked release sources.' }
     [IO.File]::WriteAllText($manifest, ($record | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     Write-Output "Release checks passed. Verification: $manifest"
-} finally { Pop-Location }
+} finally {
+    $env:ASTRO_TEST_DATA_ZIP = $originalAstroArchive
+    Pop-Location
+}
