@@ -1,0 +1,4 @@
+<resources>
+    <string name="station_height_label">WGS84 ඉලිප්සාභයට සාපේක්ෂ උස (මීටර්)</string>
+    <string name="station_height_meters">උස: %.1f මී.</string>
+</resources>

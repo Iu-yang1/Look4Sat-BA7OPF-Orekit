@@ -35,6 +35,14 @@ class OrekitOrbitEngineTest {
         assertTrue(orbit.temeState(time("2000-06-27T18:50:19Z")).xKm.isFinite())
     }
 
+    @Test fun sixDigitCatalogNumberPropagatesWithinBundledCoverage() {
+        val engine = AstroTestData.engine
+        val target = engine.bind(vallado.copy(catnum = 101101, epoch = 24100.5))
+        val state = engine.openSession(target).temeState(time("2024-04-09T12:02:00Z"))
+        assertEquals(101101, target.data.catnum)
+        assertTrue(state.xKm.isFinite())
+    }
+
     @Test fun independentSessionsDoNotShareDeepSpaceWorkspaces() {
         val engine = AstroTestData.engine
         val target = engine.bind(vallado.copy(meanmo = 1.0027, eccn = .001, incl = .1, bstar = 0.0))

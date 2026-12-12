@@ -1,0 +1,4 @@
+<resources>
+    <string name="station_height_label">Висота над еліпсоїдом WGS84 (м)</string>
+    <string name="station_height_meters">Висота: %.1f м</string>
+</resources>

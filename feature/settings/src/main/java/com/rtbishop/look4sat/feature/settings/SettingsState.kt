@@ -148,7 +148,7 @@ enum class LoTWUploadError { PASSWORD, INVALID_FILE, EXPIRED, FORMAT, UNKNOWN }
 sealed interface SettingsAction {
     // Position
     data object SetGpsPosition : SettingsAction
-    data class SetGeoPosition(val latitude: Double, val longitude: Double) : SettingsAction
+    data class SetGeoPosition(val latitude: Double, val longitude: Double, val altitudeMeters: Double) : SettingsAction
     data class SetQthPosition(val locator: String) : SettingsAction
     data object DismissPosMessages : SettingsAction
 

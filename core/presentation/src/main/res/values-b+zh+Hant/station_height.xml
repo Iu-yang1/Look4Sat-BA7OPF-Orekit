@@ -1,0 +1,4 @@
+<resources>
+    <string name="station_height_label">站點高度（WGS84 橢球高，公尺）</string>
+    <string name="station_height_meters">高度：%.1f 公尺</string>
+</resources>

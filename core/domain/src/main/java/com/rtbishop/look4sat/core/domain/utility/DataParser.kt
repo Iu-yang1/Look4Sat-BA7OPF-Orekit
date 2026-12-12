@@ -27,15 +27,44 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import java.io.InputStream
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
+import java.util.Calendar
+import java.util.GregorianCalendar
+import java.util.TimeZone
 
 class DataParser(private val dispatcher: CoroutineDispatcher) {
 
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
+    }
+
+    private val ommEpochPattern = Regex(
+        """(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})?"""
+    )
+
+    private fun ommEpoch(timestamp: String): Double {
+        val match = ommEpochPattern.matchEntire(timestamp) ?: error("Invalid OMM epoch")
+        val zone = match.groupValues[8]
+        val offsetMinutes = if (zone.isEmpty() || zone == "Z") 0 else {
+            val hours = zone.substring(1, 3).toInt()
+            val minutes = zone.substring(4, 6).toInt()
+            require(hours in 0..18 && minutes in 0..59 && (hours < 18 || minutes == 0))
+            (hours * 60 + minutes) * if (zone.startsWith('-')) -1 else 1
+        }
+        val utc = GregorianCalendar(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            isLenient = false
+            set(match.groupValues[1].toInt(), match.groupValues[2].toInt() - 1,
+                match.groupValues[3].toInt(), match.groupValues[4].toInt(),
+                match.groupValues[5].toInt(), match.groupValues[6].toInt())
+            timeInMillis -= offsetMinutes * 60_000L
+        }
+        val year = utc.get(Calendar.YEAR)
+        require(year in 1957..2056) // YYDDD epoch convention.
+        val fraction = match.groupValues[7].toDoubleOrNull() ?: 0.0
+        val seconds = utc.get(Calendar.HOUR_OF_DAY) * 3600 + utc.get(Calendar.MINUTE) * 60 +
+            utc.get(Calendar.SECOND) + fraction
+        return (year % 100) * 1000 + utc.get(Calendar.DAY_OF_YEAR) + seconds / 86_400.0
     }
 
     suspend fun parseCSVStream(stream: InputStream): List<OrbitalData> = withContext(dispatcher) {
@@ -69,20 +98,12 @@ class DataParser(private val dispatcher: CoroutineDispatcher) {
         fun field(key: String): String =
             (row[key] as? JsonPrimitive)?.content ?: error("Missing OMM field: $key")
         fun number(key: String): Double = field(key).toDouble().also { require(it.isFinite()) }
-        val timestamp = field("EPOCH")
-        // OMM timestamps without an explicit offset are UTC; accept Z and ISO offsets too.
-        val utc = runCatching {
-            OffsetDateTime.parse(timestamp).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime()
-        }.getOrElse { LocalDateTime.parse(timestamp) }
-        require(utc.year in 1957..2056) // YYDDD epoch convention of the existing propagator.
-        val epoch = (utc.year % 100) * 1000 + utc.dayOfYear +
-            utc.toLocalTime().toNanoOfDay() / 86_400_000_000_000.0
         val catnum = field("NORAD_CAT_ID").toInt().also { require(it > 0) }
         OrbitalData(
             name = field("OBJECT_NAME").trim().removePrefix("0 ").also {
                 require(it.isNotBlank() && it != "null")
             },
-            epoch = epoch,
+            epoch = ommEpoch(field("EPOCH")),
             meanmo = number("MEAN_MOTION").also { require(it > 0) },
             eccn = number("ECCENTRICITY").also { require(it >= 0 && it < 1) },
             incl = number("INCLINATION").also { require(it in 0.0..180.0) },

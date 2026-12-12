@@ -171,6 +171,7 @@ class SettingsRepo(
     private val keyMapElevationContoursEnabled = "mapElevationContoursEnabled"
     private val keyStationAltitude = "stationAltitude"
     private val keyStationGnssAltitude = "stationGnssAltitude"
+    private val keyStationManualAltitude = "stationManualAltitude"
     private val keyStationLatitude = "stationLatitude"
     private val keyStationLongitude = "stationLongitude"
     private val keyStationQth = "stationQth"
@@ -838,10 +839,11 @@ class SettingsRepo(
 
     @Synchronized
     override fun setStationPosition(latitude: Double, longitude: Double, altitude: Double): Boolean {
+        if (!altitude.round(1).isFinite()) return false
         val newLongitude = if (longitude > 180.0) longitude - 180 else longitude
         val locator = positionToQth(latitude, newLongitude) ?: return false
         cancelStationLocation()
-        setStationPosition(latitude, newLongitude, 0.0, locator)
+        setStationPosition(latitude, newLongitude, altitude, locator, manualAltitude = true)
         return true
     }
 
@@ -933,7 +935,8 @@ class SettingsRepo(
     private fun getStationPosition(): GeoPos {
         val latitude = (preferences.getString(keyStationLatitude, null) ?: "0.0").toDouble()
         val longitude = (preferences.getString(keyStationLongitude, null) ?: "0.0").toDouble()
-        val altitude = if (preferences.getBoolean(keyStationGnssAltitude, false)) {
+        val altitude = if (preferences.getBoolean(keyStationGnssAltitude, false) ||
+            preferences.getBoolean(keyStationManualAltitude, false)) {
             preferences.getString(keyStationAltitude, null)?.toDoubleOrNull()?.takeIf(Double::isFinite) ?: 0.0
         } else 0.0
         val qthLocator = preferences.getString(keyStationQth, null) ?: "JJ00aa"
@@ -942,23 +945,22 @@ class SettingsRepo(
     }
 
     private fun setStationPosition(latitude: Double, longitude: Double, altitude: Double, locator: String,
-        gnssAltitude: Boolean = false
+        gnssAltitude: Boolean = false, manualAltitude: Boolean = false
     ) {
         val newLat = latitude.round(4)
         val newLon = longitude.round(4)
         val newAlt = altitude.round(1)
         val timestamp = System.currentTimeMillis()
-        println("Received new Position($newLat, $newLon, $newAlt) & Locator $locator")
-        setStationPosition(GeoPos(newLat, newLon, newAlt, locator, timestamp), gnssAltitude)
-    }
-
-    private fun setStationPosition(stationPos: GeoPos, gnssAltitude: Boolean) = preferences.edit {
-        putBoolean(keyStationGnssAltitude, gnssAltitude)
-        putString(keyStationLatitude, stationPos.latitude.toString())
-        putString(keyStationLongitude, stationPos.longitude.toString())
-        putString(keyStationAltitude, stationPos.altitude.toString())
-        putString(keyStationQth, stationPos.qthLocator)
-        putLong(keyStationTimestamp, stationPos.timestamp)
+        val stationPos = GeoPos(newLat, newLon, newAlt, locator, timestamp)
+        preferences.edit {
+            putBoolean(keyStationGnssAltitude, gnssAltitude)
+            putBoolean(keyStationManualAltitude, manualAltitude)
+            putString(keyStationLatitude, newLat.toString())
+            putString(keyStationLongitude, newLon.toString())
+            putString(keyStationAltitude, newAlt.toString())
+            putString(keyStationQth, locator)
+            putLong(keyStationTimestamp, timestamp)
+        }
         _stationPosition.value = stationPos
     }
     //endregion

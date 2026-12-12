@@ -1,0 +1,4 @@
+<resources>
+    <string name="station_height_label">WGS84 elipsoit yüksekliği (m)</string>
+    <string name="station_height_meters">Yükseklik: %.1f m</string>
+</resources>

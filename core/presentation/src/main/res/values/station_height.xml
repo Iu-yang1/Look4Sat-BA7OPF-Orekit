@@ -1,0 +1,4 @@
+<resources>
+    <string name="station_height_label">WGS84 ellipsoid height (m)</string>
+    <string name="station_height_meters">Height: %.1f m</string>
+</resources>

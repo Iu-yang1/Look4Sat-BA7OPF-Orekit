@@ -109,38 +109,56 @@ import kotlinx.coroutines.launch
 @Preview(showBackground = true)
 @Composable
 private fun PositionDialogPreview() {
-    MainTheme { PositionDialog(0.0, 0.0, {}) { _, _ -> } }
+    MainTheme { PositionDialog(0.0, 0.0, 0.0, {}) { _, _, _ -> } }
 }
 
 @Composable
-fun PositionDialog(lat: Double, lon: Double, dismiss: () -> Unit, save: (Double, Double) -> Unit) {
+fun PositionDialog(
+    lat: Double, lon: Double, altitudeMeters: Double,
+    dismiss: () -> Unit, save: (Double, Double, Double) -> Unit
+) {
     val latValue = rememberSaveable { mutableStateOf(lat.toString()) }
     val lonValue = rememberSaveable { mutableStateOf(lon.toString()) }
-    val titleText = stringResource(id = R.string.prefs_station_title)
-    val onAccept = { saveValues(latValue.value, lonValue.value, save).also { dismiss() } }
-    SharedDialog(title = titleText, onCancel = dismiss, onAccept = onAccept) {
-        OutlinedTextField(
-            value = latValue.value,
-            onValueChange = { latValue.value = it },
-            label = { Text(text = stringResource(id = R.string.prefs_station_lat_text)) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = LocalSpacing.current.large),
-        )
-        OutlinedTextField(
-            value = lonValue.value,
-            onValueChange = { lonValue.value = it },
-            label = { Text(text = stringResource(id = R.string.prefs_station_lon_text)) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = LocalSpacing.current.large),
-        )
-        Spacer(modifier = Modifier.height(0.dp))
+    val heightValue = rememberSaveable { mutableStateOf(altitudeMeters.toString()) }
+    val latitude = stationNumber(latValue.value)?.takeIf { it in -90.0..90.0 }
+    val longitude = stationNumber(lonValue.value)?.takeIf { it in -180.0..180.0 }
+    val height = stationNumber(heightValue.value)
+    SharedDialog(
+        title = stringResource(R.string.prefs_station_title),
+        onCancel = dismiss,
+        acceptEnabled = latitude != null && longitude != null && height != null,
+        onAccept = {
+            if (latitude != null && longitude != null && height != null) {
+                save(latitude, longitude, height)
+                dismiss()
+            }
+        }
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = LocalSpacing.current.large)) {
+            StationField(latValue, R.string.prefs_station_lat_text, latitude == null)
+            StationField(lonValue, R.string.prefs_station_lon_text, longitude == null)
+            StationField(heightValue, R.string.station_height_label, height == null)
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
-private fun saveValues(latValue: String, lonValue: String, save: (Double, Double) -> Unit) {
-    val latitude = latValue.toDoubleOrNull() ?: 0.0
-    val longitude = lonValue.toDoubleOrNull() ?: 0.0
-    val newLatitude = if (latitude > 90) 90.0 else if (latitude < -90) -90.0 else latitude
-    val newLongitude = if (longitude > 180) 180.0 else if (longitude < -180) -180.0 else longitude
-    save(newLatitude, newLongitude)
+internal fun stationNumber(input: String): Double? =
+    input.trim().replace(',', '.').replace('−', '-').takeIf(stationDecimal::matches)
+        ?.toDoubleOrNull()?.takeIf { (it * 10).isFinite() }
+
+private val stationDecimal = Regex("""[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?""")
+
+@Composable
+private fun StationField(value: androidx.compose.runtime.MutableState<String>, label: Int, invalid: Boolean) {
+    OutlinedTextField(
+        value = value.value,
+        onValueChange = { value.value = it },
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        isError = invalid,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+    )
 }
 
 @Preview(showBackground = true)

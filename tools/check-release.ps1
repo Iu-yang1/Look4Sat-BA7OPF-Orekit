@@ -38,6 +38,8 @@ try {
         '--tests', '*Backup*Test', '--tests', '*Ft4*Test', '--tests', '*Jtty*Test',
         '--tests', '*Settings*Test', '--tests', '*Radio*Test', '--tests', '*ControllerTest',
         '--tests', '*SatelliteControlRegressionTest',
+        '--tests', '*StationAltitudeTest', '--tests', '*AmSatRepositoryTest',
+        '--tests', '*DatabaseRepoTest', '--tests', '*OrekitOrbitEngineTest.sixDigitCatalogNumberPropagatesWithinBundledCoverage',
         '--tests', '*Qso*Test', '--tests', '*Wavelog*Test', '--tests', '*LoTWKeyMaterialTest',
         ':core:presentation:testDebugUnitTest', '--rerun',
         ':feature:ft4:testDebugUnitTest', '--rerun',

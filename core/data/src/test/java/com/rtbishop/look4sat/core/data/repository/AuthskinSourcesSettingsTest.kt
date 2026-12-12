@@ -77,7 +77,7 @@ class AuthskinSourcesSettingsTest {
             .putString("satelliteEnabled", "true,false")
             .putBoolean("satnogsTleSourceMigration", true)
             .putBoolean("autoTleSourceMigration", true)
-            .putBoolean("issSupGpSourceMigration", true)
+            .putBoolean("issOemSourceMigration", true)
             .commit()
         val settings = repo().dataSourcesSettings.value
         assertEquals(listOf(custom, Sources.SATNOGS_ORBITAL_URL), settings.satelliteUrls)
@@ -93,7 +93,7 @@ class AuthskinSourcesSettingsTest {
             .putString("satelliteEnabled", "true,true,false")
             .putBoolean("satnogsTleSourceMigration", true)
             .putBoolean("autoTleSourceMigration", true)
-            .putBoolean("issSupGpSourceMigration", true)
+            .putBoolean("issOemSourceMigration", true)
             .commit()
         val settings = repo().dataSourcesSettings.value
         assertEquals(listOf(custom, Sources.SATNOGS_ORBITAL_URL), settings.satelliteUrls)

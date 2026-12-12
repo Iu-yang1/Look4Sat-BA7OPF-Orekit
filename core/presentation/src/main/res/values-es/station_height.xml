@@ -1,0 +1,4 @@
+<resources>
+    <string name="station_height_label">Altura elipsoidal WGS84 (m)</string>
+    <string name="station_height_meters">Altura: %.1f m</string>
+</resources>

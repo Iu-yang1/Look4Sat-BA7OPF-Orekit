@@ -300,7 +300,7 @@ class SettingsViewModel(
         when (action) {
             // Position
             SettingsAction.SetGpsPosition -> setGpsPosition()
-            is SettingsAction.SetGeoPosition -> setGeoPosition(action.latitude, action.longitude)
+            is SettingsAction.SetGeoPosition -> setGeoPosition(action.latitude, action.longitude, action.altitudeMeters)
             is SettingsAction.SetQthPosition -> setQthPosition(action.locator)
             SettingsAction.DismissPosMessages -> dismissPosMessage()
             // Data
@@ -1364,8 +1364,8 @@ class SettingsViewModel(
         updatePosition(R.string.prefs_loc_gps_error) { settingsRepo.setStationPosition() }
     }
 
-    private fun setGeoPosition(latitude: Double, longitude: Double) {
-        updatePosition(R.string.prefs_loc_input_error) { settingsRepo.setStationPosition(latitude, longitude, 0.0) }
+    private fun setGeoPosition(latitude: Double, longitude: Double, altitudeMeters: Double) {
+        updatePosition(R.string.prefs_loc_input_error) { settingsRepo.setStationPosition(latitude, longitude, altitudeMeters) }
     }
 
     private fun setQthPosition(locator: String) {

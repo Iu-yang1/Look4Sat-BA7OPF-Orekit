@@ -225,6 +225,14 @@ class DataParserTest {
         assertEquals(0.0001, entries[0].bstar, 0.0)
         assertEquals(0.00001, entries[0].ndot, 0.0)
         assertTrue(dataParser.parseOmmJsonStream("not json".byteInputStream()).isEmpty())
+        val nativeTimestamp = row.replace("12:00:00.000000Z", "12:00:00.233536")
+        val satnogsEntry = dataParser.parseOmmJsonStream(nativeTimestamp.byteInputStream()).single()
+        assertEquals(24060.5 + 0.233536 / 86_400, satnogsEntry.epoch, 1e-10)
+        val rollover = row.replace("2024-02-29T12:00:00.000000Z", "2025-01-01T01:00:00+02:00")
+        assertEquals(24366.0 + 23.0 / 24,
+            dataParser.parseOmmJsonStream(rollover.byteInputStream()).single().epoch, 1e-10)
+        val invalid = row.replace("2024-02-29", "2023-02-29")
+        assertTrue(dataParser.parseOmmJsonStream(invalid.byteInputStream()).isEmpty())
     }
 
     @Test

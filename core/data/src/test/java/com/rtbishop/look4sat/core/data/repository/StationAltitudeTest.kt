@@ -60,17 +60,32 @@ class StationAltitudeTest {
         }
     }
 
-    @Test fun manualCoordinatesAndGridClearGnssHeightAndIgnoreLateCallback() {
+    @Test fun manualHeightSurvivesLateCallbackAndReopenUntilGpsOrGridReplacesIt() {
         val repo = repository()
         assertTrue(repo.setStationPosition())
         val callback = requireNotNull(StationLocationManager.listener)
         assertTrue(repo.setStationPosition(20.0, 110.0, 999.0))
         callback.onLocationChanged(fix())
         assertEquals(20.0, repo.stationPosition.value.latitude, 0.0)
-        assertEquals(0.0, repo.stationPosition.value.altitude, 0.0)
+        assertEquals(999.0, repo.stationPosition.value.altitude, 0.0)
+        assertEquals(999.0, repository().stationPosition.value.altitude, 0.0)
         StationLocationManager.fix = fix()
         assertTrue(repo.setStationPosition())
         assertEquals(1234.5, repo.stationPosition.value.altitude, 0.0)
+        assertTrue(repo.setStationPosition("OL62"))
+        assertEquals(0.0, repository().stationPosition.value.altitude, 0.0)
+    }
+
+    @Test fun heightOnlyEditPersistsNegativeMetersAndRejectsInvalidValues() {
+        val repo = repository()
+        assertTrue(repo.setStationPosition(20.0, 110.0, 88.0))
+        assertTrue(repo.setStationPosition(20.0, 110.0, -42.37))
+        assertEquals(-42.4, repo.stationPosition.value.altitude, 0.0)
+        for (invalid in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.MAX_VALUE)) {
+            assertFalse(repo.setStationPosition(21.0, 111.0, invalid))
+        }
+        assertEquals(repo.stationPosition.value, repository().stationPosition.value)
+        assertFalse(preferences.getBoolean("stationGnssAltitude", false))
         assertTrue(repo.setStationPosition("OL62"))
         assertEquals(0.0, repository().stationPosition.value.altitude, 0.0)
     }
