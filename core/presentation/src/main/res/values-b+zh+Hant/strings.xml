@@ -1042,4 +1042,19 @@
     <string name="prefs_satellite_backup_title">自動備用星曆源</string>
     <string name="prefs_transceiver_backup_title">自動備用轉發器源</string>
     <string name="prefs_backup_standby">待命</string>
+    <string name="amsat_upload_observation_time">觀測時間（UTC）</string>
+    <string name="amsat_upload_date">日期</string>
+    <string name="amsat_upload_time">時間</string>
+    <string name="amsat_upload_now">目前時間</string>
+    <string name="amsat_upload_confirm_observation_time">觀測時間：%s</string>
+    <string name="radar_log_no_qsos_in_pass">目前過境暫無通聯。可透過「產生通聯紀錄」選擇最近 12 小時內的其他過境。</string>
+    <string name="radar_log_select_passes_title">選擇過境</string>
+    <string name="radar_log_no_recent_qsos">最近 12 小時內沒有包含通聯的過境。</string>
+    <string name="radar_log_select_all_passes">全選</string>
+    <string name="radar_log_clear_pass_selection">清除選擇</string>
+    <string name="radar_log_pass_aos">%1$s</string>
+    <string name="radar_log_pass_estimated">約 %1$s（按通聯時間估算）</string>
+    <string name="radar_log_pass_summary">%1$d 筆通聯 · %2$s</string>
+    <string name="radar_log_generate_selected">產生文字</string>
+    <string name="mutual_time_range_days">%1$d 天</string>
 </resources>

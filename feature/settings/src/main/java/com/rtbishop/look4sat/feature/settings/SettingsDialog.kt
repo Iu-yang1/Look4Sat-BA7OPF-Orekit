@@ -31,6 +31,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +81,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -582,10 +585,10 @@ fun DataSourcesDialog(
     // Stable Long IDs avoid key collisions when several entries are empty or duplicated.
     val nextId = remember { mutableLongStateOf((satelliteUrls.size + transceiversUrls.size).toLong()) }
     val satUrls = remember {
-        satelliteUrls.mapIndexed { i, url -> i.toLong() to url }.toMutableStateList()
+        satelliteUrls.mapIndexed { i, url -> i.toLong() to TextFieldState(url, TextRange.Zero) }.toMutableStateList()
     }
     val txUrls = remember {
-        transceiversUrls.mapIndexed { i, url -> (satelliteUrls.size + i).toLong() to url }.toMutableStateList()
+        transceiversUrls.mapIndexed { i, url -> (satelliteUrls.size + i).toLong() to TextFieldState(url, TextRange.Zero) }.toMutableStateList()
     }
     val satEnabled = remember {
         mutableStateMapOf<Long, Boolean>().apply {
@@ -604,11 +607,10 @@ fun DataSourcesDialog(
         txBackup = true
         val satDefaults = Sources.satelliteDataUrls.values.filter { it.isNotBlank() }
         val txDefaults = Sources.transceiversDataUrls.values.filter { it.isNotBlank() }
-        nextId.longValue = (satDefaults.size + txDefaults.size).toLong()
         satUrls.clear()
-        satUrls.addAll(satDefaults.mapIndexed { i, url -> i.toLong() to url })
+        satUrls.addAll(satDefaults.map { url -> nextId.longValue++ to TextFieldState(url, TextRange.Zero) })
         txUrls.clear()
-        txUrls.addAll(txDefaults.mapIndexed { i, url -> (satDefaults.size + i).toLong() to url })
+        txUrls.addAll(txDefaults.map { url -> nextId.longValue++ to TextFieldState(url, TextRange.Zero) })
         satEnabled.clear()
         txEnabled.clear()
         Unit
@@ -617,11 +619,11 @@ fun DataSourcesDialog(
     val satDraggedId = remember { mutableStateOf(-1L) }
     val txDraggedId = remember { mutableStateOf(-1L) }
     val onAccept = {
-        val satFiltered = satUrls.filter { it.second.trim().isNotBlank() }
-        val txFiltered = txUrls.filter { it.second.trim().isNotBlank() }
+        val satFiltered = satUrls.filter { it.second.text.toString().trim().isNotBlank() }
+        val txFiltered = txUrls.filter { it.second.text.toString().trim().isNotBlank() }
         onSave(
-            satFiltered.map { it.second.trim() },
-            txFiltered.map { it.second.trim() },
+            satFiltered.map { it.second.text.toString().trim() },
+            txFiltered.map { it.second.text.toString().trim() },
             satFiltered.map { satEnabled[it.first] ?: true },
             txFiltered.map { txEnabled[it.first] ?: true },
             satBackup, txBackup
@@ -675,10 +677,9 @@ fun DataSourcesDialog(
                 statusCodes = statusCodes,
                 enabledMap = satEnabled,
                 onToggle = { id -> satEnabled[id] = !(satEnabled[id] ?: true) },
-                onAdd = { satUrls.add(nextId.longValue++ to "") },
+                onAdd = { satUrls.add(nextId.longValue++ to TextFieldState()) },
                 onMove = { from, to -> satUrls.add(to, satUrls.removeAt(from)) },
-                onRemove = { i -> satUrls.removeAt(i) },
-                onUrlChange = { i, v -> satUrls[i] = satUrls[i].first to v }
+                onRemove = { i -> satUrls.removeAt(i) }
             )
             item {
                 BackupSourceSettings(
@@ -697,10 +698,9 @@ fun DataSourcesDialog(
                 statusCodes = statusCodes,
                 enabledMap = txEnabled,
                 onToggle = { id -> txEnabled[id] = !(txEnabled[id] ?: true) },
-                onAdd = { txUrls.add(nextId.longValue++ to "") },
+                onAdd = { txUrls.add(nextId.longValue++ to TextFieldState()) },
                 onMove = { from, to -> txUrls.add(to, txUrls.removeAt(from)) },
-                onRemove = { i -> txUrls.removeAt(i) },
-                onUrlChange = { i, v -> txUrls[i] = txUrls[i].first to v }
+                onRemove = { i -> txUrls.removeAt(i) }
             )
             item {
                 BackupSourceSettings(
@@ -747,7 +747,7 @@ private fun LazyListScope.sourceSection(
     sectionKey: String,
     labelResId: Int,
     hintResId: Int?,
-    urls: List<Pair<Long, String>>,
+    urls: List<Pair<Long, TextFieldState>>,
     listState: LazyListState,
     draggedId: MutableState<Long>,
     statusCodes: Map<String, Int>,
@@ -755,8 +755,7 @@ private fun LazyListScope.sourceSection(
     onToggle: (Long) -> Unit,
     onAdd: () -> Unit,
     onMove: (Int, Int) -> Unit,
-    onRemove: (Int) -> Unit,
-    onUrlChange: (Int, String) -> Unit
+    onRemove: (Int) -> Unit
 ) {
     item {
         Spacer(modifier = Modifier.height(6.dp))
@@ -779,7 +778,8 @@ private fun LazyListScope.sourceSection(
             )
         }
     }
-    itemsIndexed(urls, key = { _, entry -> "$sectionKey-${entry.first}" }) { index, (id, url) ->
+    itemsIndexed(urls, key = { _, entry -> "$sectionKey-${entry.first}" }) { index, (id, urlState) ->
+        val url = urlState.text.toString()
         val enabledTint = MaterialTheme.colorScheme.onSurfaceVariant
         val sourceStatusColor = statusCodes[url]?.let { statusColor(it) }
         val sourceTextFieldColors = if (sourceStatusColor == null) {
@@ -843,8 +843,7 @@ private fun LazyListScope.sourceSection(
                 )
             }
             OutlinedTextField(
-                value = url,
-                onValueChange = { onUrlChange(index, it) },
+                state = urlState,
                 label = {
                     Text(if (url == Sources.issOemUrl) Sources.issOemType
                         else stringResource(R.string.prefs_data_sources_url_title))
@@ -862,7 +861,7 @@ private fun LazyListScope.sourceSection(
                         )
                     }
                 },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = enabled,
                 modifier = Modifier.weight(1f)
             )
@@ -905,7 +904,7 @@ private fun Modifier.dragHandle(
     listState: LazyListState,
     sectionKey: String,
     entryId: Long,
-    urls: List<Pair<Long, String>>,
+    urls: List<Pair<Long, TextFieldState>>,
     draggedId: MutableState<Long>,
     rowState: DragRowState,
     scope: CoroutineScope,

@@ -113,6 +113,16 @@ class SatelliteRepo(
 
     override fun selectPass(catNum: Int, aosTime: Long) { selection.value = catNum to aosTime }
     override suspend fun getRadiosWithId(id: Int) = localStorage.getRadiosWithId(id)
+
+    override suspend fun getOrbitalObjectByName(name: String): OrbitalObject? {
+        val identity = satelliteIdentity(name)
+        targets.value.firstOrNull { satelliteIdentity(it.data.name) == identity }?.let { return it }
+
+        val catnum = localStorage.getEntriesNames().catNumForName(name) ?: return null
+        val orbitalObject = localStorage.getEntriesWithIds(listOf(catnum)).firstOrNull() ?: return null
+        return orbit.bind(orbitalObject.data, astroData.snapshot())
+    }
+
     override suspend fun nominalFrequencies(name: String): NominalFrequencies? {
         val catnum = localStorage.getEntriesNames().catNumForName(name) ?: return null
         val radio = localStorage.getRadiosWithId(catnum).nominalTransceiver() ?: return null

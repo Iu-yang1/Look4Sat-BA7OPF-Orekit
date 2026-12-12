@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -116,6 +119,9 @@ fun LogPage(
     val swipeController = rememberSwipeController()
     // Record currently open in the edit dialog (null when closed).
     var editTarget by remember { mutableStateOf<QsoRecord?>(null) }
+    var showPostPassPicker by remember { mutableStateOf(false) }
+    var selectedPostPassIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var postSatellites by remember { mutableStateOf(emptyList<QsoPostSatellite>()) }
 
     val target = remember(uiState.currentPass, uiState.transceivers.transmitters,
         uiState.transceivers.selectedUuid, uiState.calculatorTxHz, uiState.calculatorRxHz) {
@@ -131,6 +137,11 @@ fun LogPage(
     val mode = overrides.mode ?: if (isLinear) logUiState.selectedMode.ifBlank { "CW" } else "FM"
     val satIdentity = remember(satName) { satelliteIdentity(satName) }
     val passWindow = target.passWindow
+    val satelliteRecords = remember(records, satIdentity) {
+        records.filter { satelliteIdentity(it.satelliteName) == satIdentity }
+            .sortedBy { it.startUtcMillis }
+    }
+    val allPostPasses = postSatellites.flatMap { it.passes }
     val recent = records
         .filter { satelliteIdentity(it.satelliteName) == satIdentity }
         // Only contacts inside the current local pass window.
@@ -195,7 +206,15 @@ fun LogPage(
         }
 
         if (recent.isEmpty()) {
-            item { EmptyListCard(message = "No QSOs yet — type a callsign and tap Log") }
+            item {
+                EmptyListCard(
+                    message = if (satelliteRecords.isEmpty()) {
+                        "No QSOs yet — type a callsign and tap Log"
+                    } else {
+                        stringResource(R.string.radar_log_no_qsos_in_pass)
+                    }
+                )
+            }
         } else {
             items(recent, key = { it.id }) { record ->
                 LogRecordRow(
@@ -211,8 +230,29 @@ fun LogPage(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { logViewModel.generatePost(satName, maxElev, passWindow) },
-                        enabled = recent.isNotEmpty(),
+                        onClick = {
+                            // Snapshot the rolling 12-hour window when the picker opens.
+                            postSatellites = filterQsoPostSatellitesByRecentActivity(
+                                groupQsoRecordsBySatellite(records),
+                                System.currentTimeMillis()
+                            )
+                            val currentSatellitePasses = postSatellites
+                                .firstOrNull { it.id == satIdentity }
+                                ?.passes
+                                .orEmpty()
+                            val currentPasses = currentSatellitePasses.filter { pass ->
+                                passWindow?.let { window ->
+                                    pass.records.any { it.startUtcMillis in window }
+                                } == true
+                            }
+                            val defaultPasses = currentPasses.ifEmpty { currentSatellitePasses.take(1) }
+                            selectedPostPassIds = defaultPasses
+                                .ifEmpty { postSatellites.firstOrNull()?.passes?.take(1).orEmpty() }
+                                .map { it.id }
+                                .toSet()
+                            showPostPassPicker = true
+                        },
+                        enabled = records.isNotEmpty(),
                         modifier = Modifier.weight(1f)
                     ) { Text(stringResource(R.string.radar_log_generate_post), fontSize = 13.sp) }
                     OutlinedButton(
@@ -237,6 +277,28 @@ fun LogPage(
                 }
             }
         }
+    }
+
+    if (showPostPassPicker) {
+        QsoPassSelectionDialog(
+            groups = postSatellites,
+            selectedIds = selectedPostPassIds,
+            onToggle = { id ->
+                selectedPostPassIds = if (id in selectedPostPassIds) {
+                    selectedPostPassIds - id
+                } else {
+                    selectedPostPassIds + id
+                }
+            },
+            onSelectAll = { selectedPostPassIds = allPostPasses.map { it.id }.toSet() },
+            onClear = { selectedPostPassIds = emptySet() },
+            onDismiss = { showPostPassPicker = false },
+            onGenerate = {
+                val selected = allPostPasses.filter { it.id in selectedPostPassIds }
+                logViewModel.generatePost(satName, maxElev, selected, passWindow)
+                showPostPassPicker = false
+            }
+        )
     }
 
     logUiState.postText?.let { text ->
@@ -416,6 +478,122 @@ private fun LogRecordRow(
             }
         }
     }
+}
+
+@Composable
+private fun QsoPassSelectionDialog(
+    groups: List<QsoPostSatellite>,
+    selectedIds: Set<String>,
+    onToggle: (String) -> Unit,
+    onSelectAll: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+    onGenerate: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = sheetDialogShape(),
+        containerColor = sheetDialogContainerColor(),
+        title = {
+            Text(
+                text = stringResource(R.string.radar_log_select_passes_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = onSelectAll) {
+                        Text(stringResource(R.string.radar_log_select_all_passes))
+                    }
+                    TextButton(onClick = onClear) {
+                        Text(stringResource(R.string.radar_log_clear_pass_selection))
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (groups.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(R.string.radar_log_no_recent_qsos),
+                                modifier = Modifier.padding(vertical = 16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
+                        }
+                    } else groups.forEach { satellite ->
+                        item(key = "satellite:${satellite.id}") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    satellite.satelliteName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        items(satellite.passes, key = { it.id }) { pass ->
+                            val timeText = remember(pass.id, pass.displayUtcMillis) {
+                                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm'Z'", java.util.Locale.US).apply {
+                                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                                }.format(java.util.Date(pass.displayUtcMillis))
+                            }
+                            val passLabel = if (pass.estimated) {
+                                stringResource(R.string.radar_log_pass_estimated, timeText)
+                            } else {
+                                stringResource(R.string.radar_log_pass_aos, timeText)
+                            }
+                            val modes = pass.records.map { it.displayMode }.distinct().joinToString("/")
+                            val summary = stringResource(
+                                R.string.radar_log_pass_summary,
+                                pass.records.size,
+                                modes
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onToggle(pass.id) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = pass.id in selectedIds,
+                                    onCheckedChange = { onToggle(pass.id) }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(passLabel, fontSize = 14.sp)
+                                    Text(
+                                        summary,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onGenerate, enabled = selectedIds.isNotEmpty()) {
+                Text(stringResource(R.string.radar_log_generate_selected))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.btn_cancel))
+            }
+        }
+    )
 }
 
 @Composable

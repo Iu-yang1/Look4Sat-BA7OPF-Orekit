@@ -18,7 +18,10 @@
  */
 package com.rtbishop.look4sat.feature.status
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +49,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -153,6 +158,8 @@ fun SatStatusDestination() {
         onUploadReportChange = viewModel::setUploadReport,
         onUploadCallsignChange = viewModel::setUploadCallsign,
         onUploadGridChange = viewModel::setUploadGrid,
+        onObservationTimeChange = viewModel::setUploadObservationTime,
+        onResetObservationTime = viewModel::resetUploadObservationTime,
         onRequestSubmitUpload = viewModel::requestSubmitConfirmation,
         onConfirmSubmitUpload = viewModel::confirmSubmitReport,
         onDismissSubmitConfirmation = viewModel::dismissSubmitConfirmation,
@@ -168,6 +175,8 @@ private fun SatStatusScreen(
     onUploadReportChange: (String) -> Unit,
     onUploadCallsignChange: (String) -> Unit,
     onUploadGridChange: (String) -> Unit,
+    onObservationTimeChange: (Long) -> Unit,
+    onResetObservationTime: () -> Unit,
     onRequestSubmitUpload: () -> Unit,
     onConfirmSubmitUpload: (String) -> Unit,
     onDismissSubmitConfirmation: () -> Unit,
@@ -216,6 +225,8 @@ private fun SatStatusScreen(
             onReportChange = onUploadReportChange,
             onCallsignChange = onUploadCallsignChange,
             onGridChange = onUploadGridChange,
+            onObservationTimeChange = onObservationTimeChange,
+            onResetObservationTime = onResetObservationTime,
             onRequestSubmitReport = onRequestSubmitUpload,
             onConfirmSubmitReport = { onConfirmSubmitUpload(status.name) },
             onDismissSubmitConfirmation = onDismissSubmitConfirmation,
@@ -394,6 +405,8 @@ private fun ReportDialog(
     onReportChange: (String) -> Unit,
     onCallsignChange: (String) -> Unit,
     onGridChange: (String) -> Unit,
+    onObservationTimeChange: (Long) -> Unit,
+    onResetObservationTime: () -> Unit,
     onRequestSubmitReport: () -> Unit,
     onConfirmSubmitReport: () -> Unit,
     onDismissSubmitConfirmation: () -> Unit,
@@ -419,6 +432,8 @@ private fun ReportDialog(
                 onReportChange = onReportChange,
                 onCallsignChange = onCallsignChange,
                 onGridChange = onGridChange,
+                onObservationTimeChange = onObservationTimeChange,
+                onResetObservationTime = onResetObservationTime,
                 onRequestSubmitReport = onRequestSubmitReport
             )
         }
@@ -492,8 +507,16 @@ private fun AmSatUploadPanel(
     onReportChange: (String) -> Unit,
     onCallsignChange: (String) -> Unit,
     onGridChange: (String) -> Unit,
+    onObservationTimeChange: (Long) -> Unit,
+    onResetObservationTime: () -> Unit,
     onRequestSubmitReport: () -> Unit
 ) {
+    val context = LocalContext.current
+    val observationTimeAccent = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        Color(0xFFFFD54F)
+    } else {
+        Color(0xFF8A6500)
+    }
     val options = remember(statusName) {
         if (statusName.startsWith("ISS")) UPLOAD_OPTIONS else UPLOAD_OPTIONS.filter { it.apiValue != AMSAT_REPORT_CREW_ACTIVE }
     }
@@ -513,10 +536,106 @@ private fun AmSatUploadPanel(
             color = MaterialTheme.colorScheme.primary
         )
         Text(
-            text = stringResource(R.string.amsat_upload_time_now, formatUtcNowForUpload(System.currentTimeMillis())),
+            text = stringResource(R.string.amsat_upload_observation_time),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.amsat_upload_date),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = upload.observationTimeUtcMillis
+                            }
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, dayOfMonth ->
+                                    val updated = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                        timeInMillis = upload.observationTimeUtcMillis
+                                        set(Calendar.DAY_OF_MONTH, 1)
+                                        set(Calendar.YEAR, year)
+                                        set(Calendar.MONTH, month)
+                                        set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                                        set(Calendar.SECOND, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                    onObservationTimeChange(updated.timeInMillis)
+                                },
+                                calendar.get(Calendar.YEAR),
+                                calendar.get(Calendar.MONTH),
+                                calendar.get(Calendar.DAY_OF_MONTH)
+                            ).show()
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = formatUtcDateForUpload(upload.observationTimeUtcMillis),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.amsat_upload_time),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                timeInMillis = upload.observationTimeUtcMillis
+                            }
+                            TimePickerDialog(
+                                context,
+                                { _, hourOfDay, minute ->
+                                    val updated = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                                        timeInMillis = upload.observationTimeUtcMillis
+                                        set(Calendar.HOUR_OF_DAY, hourOfDay)
+                                        set(Calendar.MINUTE, minute)
+                                        set(Calendar.SECOND, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                    onObservationTimeChange(updated.timeInMillis)
+                                },
+                                calendar.get(Calendar.HOUR_OF_DAY),
+                                calendar.get(Calendar.MINUTE),
+                                true
+                            ).show()
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = formatUtcTimeForUpload(upload.observationTimeUtcMillis),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onResetObservationTime,
+                border = BorderStroke(width = 1.dp, color = observationTimeAccent)
+            ) {
+                Text(
+                    text = stringResource(R.string.amsat_upload_now),
+                    maxLines = 1,
+                    color = observationTimeAccent
+                )
+            }
+        }
         Text(
             text = stringResource(R.string.amsat_upload_status),
             fontSize = 12.sp,
@@ -620,15 +739,25 @@ private fun AmSatUploadConfirmDialog(
         containerColor = sheetDialogContainerColor(),
         title = { SheetDialogTitle(stringResource(R.string.amsat_upload_confirm_title)) },
         text = {
-            Text(
-                text = stringResource(
-                    R.string.amsat_upload_confirm_message,
-                    statusName,
-                    statusLabel,
-                    upload.callsign,
-                    grid
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(
+                        R.string.amsat_upload_confirm_message,
+                        statusName,
+                        statusLabel,
+                        upload.callsign,
+                        grid
+                    )
                 )
-            )
+                Text(
+                    text = stringResource(
+                        R.string.amsat_upload_confirm_observation_time,
+                        formatUtcDateTimeForUpload(upload.observationTimeUtcMillis)
+                    ),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = !upload.isSubmitting) {
@@ -670,8 +799,22 @@ private fun formatFetchedAt(utcMs: Long): String {
     }
 }
 
-private fun formatUtcNowForUpload(utcMs: Long): String {
-    val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
+private fun formatUtcDateForUpload(utcMs: Long): String {
+    val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    return formatter.format(Date(utcMs))
+}
+
+private fun formatUtcTimeForUpload(utcMs: Long): String {
+    val formatter = SimpleDateFormat("HH:mm", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    return formatter.format(Date(utcMs))
+}
+
+private fun formatUtcDateTimeForUpload(utcMs: Long): String {
+    val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
     }
     return formatter.format(Date(utcMs))

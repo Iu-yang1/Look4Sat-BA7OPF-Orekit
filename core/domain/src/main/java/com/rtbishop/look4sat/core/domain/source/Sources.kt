@@ -18,10 +18,12 @@
 package com.rtbishop.look4sat.core.domain.source
 
 object Sources {
+    const val SATNOGS_LEGACY_TLE_URL = "https://db.satnogs.org/api/tle/?format=3le"
+    const val SATNOGS_ORBITAL_URL = "https://db.satnogs.org/api/orbital/?format=omm-json"
     private val authskinHosts = mapOf(
-        "AuthSkin (EdgeOne)" to "https://satellite.api.authskin.xyz",
-        "AuthSkin (SCDN)" to "https://satellite.db.authskin.xyz",
-        "AuthSkin (Origin)" to "https://satellite.authskin.xyz"
+        "AzureOpenAPI (EdgeOne)" to "https://satellite.api.authskin.xyz",
+        "AzureOpenAPI (SCDN)" to "https://satellite.db.authskin.xyz",
+        "AzureOpenAPI (Origin)" to "https://satellite.authskin.xyz"
     )
     val authskinSatelliteDataUrls = authskinHosts.mapValues { (_, host) -> "$host/v1/esoi/csv" }
     val authskinTransceiversDataUrls = authskinHosts.mapValues { (_, host) -> "$host/v1/transmitters?raw=true" }
@@ -46,7 +48,7 @@ object Sources {
         "Classified" to "https://www.mmccants.org/tles/classfd.zip",
         "Amsat" to "https://amsat.org/tle/current/nasabare.txt",
         "All" to "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv",
-        "SatNOGS" to "https://db.satnogs.org/api/tle/?format=3le",
+        "SatNOGS" to SATNOGS_ORBITAL_URL,
         "Other" to "" // key for sats filter
     )
     // Transceiver sources. Both publish the same SatNOGS-uuid records (measured 2026-10-04:
