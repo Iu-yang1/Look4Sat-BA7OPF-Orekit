@@ -11,6 +11,23 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 class HamlibRigctldControllerTest {
+    @Test fun ignoredWritesAndWrongVfoOrPacketSidebandCannotPass() = runTest {
+        val wire = FakeRigctldTransport()
+        val radio = HamlibRigctldController("localhost:4532", wire)
+        assertTrue(radio.connect())
+        wire.faults["\\set_freq 145901000"] = "RPRT 0\n"
+        assertFalse(radio.setFrequency(145901000))
+        wire.faults["\\set_vfo VFOB"] = "RPRT 0\n"
+        assertFalse(radio.setVfo(false))
+        wire.faults["\\get_split_vfo"] = "1\nVFOA\n"
+        assertFalse(radio.setSplitMode(true))
+        wire.faults["\\get_split_mode"] = "PKTLSB\n2400\n"
+        assertFalse(radio.setTxDataMode(true, "USB"))
+        wire.faults["\\get_mode"] = "FM\n15000\n"
+        assertFalse(radio.setMode("FM-N"))
+        radio.disconnect()
+    }
+
     @Test fun cancelledPartialResponseClosesStreamBeforeNextCommand() = runTest {
         val base = FakeRigctldTransport()
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -40,6 +57,24 @@ class HamlibRigctldControllerTest {
         assertTrue(radio.connect())
         assertEquals(145_900_000L to "USB", radio.readFrequencyAndMode())
         radio.disconnect()
+    }
+
+    @Test fun restoreOnlyConfirmedSessionLayoutAndRespectOperatorChanges() = runTest {
+        for (changed in listOf(false, true)) {
+            val wire = FakeRigctldTransport()
+            val radio = HamlibRigctldController("localhost:4532", wire)
+            assertTrue(radio.connect())
+            assertTrue(radio.setSplitMode(true))
+            assertTrue(radio.setVfo(false))
+            if (changed) {
+                wire.faults["\\get_vfo"] = "VFOA\n"
+                wire.faults["\\get_split_vfo"] = "0\nVFOB\n"
+            }
+            wire.commands.clear()
+            radio.disconnect()
+            assertEquals(!changed, "\\set_vfo VFOA" in wire.commands)
+            assertEquals(!changed, "\\set_split_vfo 0 VFOB" in wire.commands)
+        }
     }
 
     @Test fun legacyRigWithoutPttCapabilityNeverQueriesUnsupportedStatus()=runTest {
@@ -104,7 +139,8 @@ class HamlibRigctldControllerTest {
         assertTrue(controller.setVfo(false))
         assertTrue(controller.setSplitModes("USB", "LSB"))
         val rxModeCommand = transport.commands.indexOf("\\set_mode USB 0")
-        assertEquals("\\set_vfo VFOA", transport.commands[rxModeCommand - 1])
+        assertEquals("\\set_vfo VFOA", transport.commands[rxModeCommand - 2])
+        assertEquals("\\get_vfo", transport.commands[rxModeCommand - 1])
         assertTrue(controller.setTxVfoFrequency(435_100_000L))
 
         assertEquals(145_925_000L to "USB", controller.readFrequencyAndMode())
@@ -120,11 +156,11 @@ class HamlibRigctldControllerTest {
         assertTrue(controller.connect())
 
         assertTrue(controller.setMode("FM-N"))
-        assertEquals("\\set_mode FM 10000", transport.commands.last())
+        assertEquals(listOf("\\set_mode FM 10000", "\\get_mode"), transport.commands.takeLast(2))
         assertTrue(controller.setDataMode(true, "LSB"))
-        assertEquals("\\set_mode PKTLSB 0", transport.commands.last())
+        assertEquals(listOf("\\set_mode PKTLSB 0", "\\get_mode"), transport.commands.takeLast(2))
         assertTrue(controller.setDataMode(false, "LSB"))
-        assertEquals("\\set_mode LSB 0", transport.commands.last())
+        assertEquals(listOf("\\set_mode LSB 0", "\\get_mode"), transport.commands.takeLast(2))
     }
 
     @Test
@@ -172,6 +208,8 @@ private class FakeRigctldTransport(
     private var txFrequency = 435_100_000L
     private var mode = "USB"
     private var txMode = "LSB"
+    private var vfo = "VFOA"
+    private var width = "0"
     private var split = false
     private var ptt = false
     override var isConnected = false
@@ -198,9 +236,10 @@ private class FakeRigctldTransport(
                 frequency = parts[1].toLong()
                 "RPRT 0\n"
             }
-            "\\get_mode" -> "$mode\n0\n"
+            "\\get_mode" -> "$mode\n$width\n"
             "\\set_mode" -> {
                 mode = parts[1]
+                width = parts[2]
                 "RPRT 0\n"
             }
             "\\get_ptt" -> "${if (ptt) 1 else 0}\n"
@@ -223,7 +262,9 @@ private class FakeRigctldTransport(
                 txMode = parts[1]
                 "RPRT 0\n"
             }
-            "\\set_vfo", "\\set_ctcss_tone", "\\set_func" -> "RPRT 0\n"
+            "\\get_vfo" -> "$vfo\n"
+            "\\set_vfo" -> { vfo = parts[1]; "RPRT 0\n" }
+            "\\set_ctcss_tone", "\\set_func" -> "RPRT 0\n"
             else -> "RPRT -1\n"
         }
         replies.addAll(response.toByteArray(Charsets.US_ASCII).toList())

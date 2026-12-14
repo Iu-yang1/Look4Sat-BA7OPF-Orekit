@@ -316,7 +316,24 @@ class Ic705ControllerTest {
         assertTrue(radio.connect())
         transport.payloads.clear()
         assertTrue(radio.setSplitMode(true))
-        assertEquals(listOf("0F:01", "0F"), transport.payloads)
+        assertEquals(listOf("0F", "0F:01", "0F"), transport.payloads)
+        radio.disconnect()
+        assertFalse(transport.splitMode)
+    }
+
+    @Test fun ic705DisconnectLeavesPreexistingOrOperatorSplitUntouched() = runTest {
+        for (operatorChange in listOf(false, true)) {
+            val transport = ScriptedCivTransport().apply { splitMode = true }
+            val radio = Ic705Controller(null, "USB", transport = transport)
+            assertTrue(radio.connect())
+            assertTrue(radio.setSplitMode(false))
+            assertTrue(radio.setSplitMode(true))
+            if (operatorChange) transport.splitMode = false
+            transport.payloads.clear()
+            radio.disconnect()
+            assertEquals(!operatorChange, transport.splitMode)
+            assertFalse(transport.payloads.any { it.startsWith("0F:") })
+        }
     }
 
     @Test fun txDataModeUsesUnselectedVfoCommandWithoutSelectingTx() = runTest {
@@ -874,9 +891,13 @@ class Ic705ControllerTest {
                 assertTrue(radio.setDataMode(false, "USB"))
                 assertEquals(listOf("26:00:01:00:01", "26:00"), transport.payloads.takeLast(2))
             } else if (supported) {
-                assertEquals("1A:06:01:02", transport.payloads.single())
+                assertEquals(listOf("1A:06:01:02", "1A:06", "04"), transport.payloads)
                 assertTrue(radio.setDataMode(false, "USB"))
-                assertEquals("1A:06:00:00", transport.payloads.last())
+                assertEquals(listOf("1A:06:00:00", "1A:06", "04"), transport.payloads.takeLast(3))
+                transport.ignoreDataWrites = true
+                assertFalse(radio.setDataMode(true, "USB"))
+                assertFalse(radio.setTxDataMode(true, "LSB"))
+                assertEquals("07:D0", transport.payloads.last())
             } else {
                 assertTrue(transport.payloads.isEmpty())
                 assertTrue(radio.setDataMode(false, "USB"))
@@ -898,6 +919,9 @@ class Ic705ControllerTest {
             assertTrue(radio.setSplitModes("USB", "LSB"))
             if (variant == IcomCivVariant.IC705) {
                 assertEquals(listOf("07:00", "26:00:01:00:01", "26:01:00:00:01", "26:00", "26:01"), transport.payloads)
+            } else if (variant == IcomCivVariant.IC9700) {
+                assertEquals(listOf("07:D0", "06:01", "04", "1A:06:00:00", "1A:06",
+                    "07:D1", "06:00", "04", "1A:06:00:00", "1A:06", "07:D0"), transport.payloads)
             } else {
                 assertEquals(listOf("07:D0", "06:01", "04", "07:D1", "06:00", "04", "07:D0"), transport.payloads)
             }
@@ -1255,11 +1279,12 @@ private class ScriptedCivTransport(
     private var mainMode = 0x01
     private var subMode = 0x05
     private var mainDataMode = 0
+    var ignoreDataWrites = false
     private var modulationInput = 0
     private var ptt = false
     private var subDataMode = 0
     private var satelliteMode = false
-    private var splitMode = false
+    var splitMode = false
     override var isConnected = false
         private set
 
@@ -1348,6 +1373,14 @@ private class ScriptedCivTransport(
                 else -> replies += ack()
             }
             0x1A -> when {
+                payload[1] == 6.toByte() && payload.size == 2 ->
+                    replies += response(0x1A, 6, if (mainSelected) mainDataMode else subDataMode, 2)
+                payload[1] == 6.toByte() && payload.size == 4 -> {
+                    if (!ignoreDataWrites) {
+                        if (mainSelected) mainDataMode = payload[2].toInt() else subDataMode = payload[2].toInt()
+                    }
+                    replies += ack()
+                }
                 payload.size>=4 && payload[1]==5.toByte() && payload[2]==1.toByte() && payload[3]==0x19.toByte() -> {
                     if(payload.size==5) { modulationInput=payload[4].toInt();replies+=ack() }
                     else replies+=response(0x1a,5,1,0x19,modulationInput)

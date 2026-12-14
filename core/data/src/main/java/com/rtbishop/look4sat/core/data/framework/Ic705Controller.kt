@@ -227,7 +227,7 @@ class Ic705Controller(
             if (isConnected && variant != IcomCivVariant.IC820) {
                 withTimeoutOrNull(PTT_OFF_TIMEOUT_MS) { pttOff() }
             }
-            if (isConnected && ownsSatelliteLayout) {
+            if (isConnected && (ownsSatelliteLayout || variant == IcomCivVariant.IC705)) {
                 val restored = withTimeoutOrNull(DUPLEX_OFF_TIMEOUT_MS) {
                     ioMutex.withLock { restoreSatelliteLayoutLocked() }
                     true
@@ -294,11 +294,9 @@ class Ic705Controller(
         ioMutex.withLock {
             val applied = sendAndWaitAck(cmd)
             if (!applied) return@withLock false
-            if (variant in setOf(IcomCivVariant.IC9100, IcomCivVariant.SINGLE_LEG)) {
-                setAndReadLegacyDataModeLocked(IcomCivProtocol.isDataMode(mode))
-            } else if (variant in setOf(IcomCivVariant.IC820, IcomCivVariant.IC821, IcomCivVariant.LEGACY_SINGLE_LEG)) {
-                readModeLocked() == normalizedMode(mode)
-            } else true
+            if (supportsData && !setAndReadLegacyDataModeLocked(IcomCivProtocol.isDataMode(mode)))
+                return@withLock false
+            readModeLocked() == normalizedMode(mode)
         }
     }
 
@@ -317,11 +315,8 @@ class Ic705Controller(
             if (variant == IcomCivVariant.IC705) return@withContext ioMutex.withLock {
                 setIc705DataModeLocked(true, enabled, baseMode)
             }
-            val command = IcomCivProtocol.buildDataModeCommand(enabled)
-            Log.d(tag, "CMD DATA ${if (enabled) "ON" else "OFF"} → ${commandHex(command)}")
             ioMutex.withLock {
-                if (variant in setOf(IcomCivVariant.IC9100, IcomCivVariant.SINGLE_LEG))
-                    setAndReadLegacyDataModeLocked(enabled) else sendAndWaitAck(command)
+                setAndReadLegacyDataModeLocked(enabled) && readModeLocked() == normalizedMode(baseMode)
             }
         }
 
@@ -335,8 +330,7 @@ class Ic705Controller(
                 var rxRestored = false
                 val configured = try {
                     sendAndWaitAck(selectVfoCommand(vfoA = false)) &&
-                        (if (variant == IcomCivVariant.IC9100) setAndReadLegacyDataModeLocked(enabled)
-                        else sendAndWaitAck(IcomCivProtocol.buildDataModeCommand(enabled)))
+                        setAndReadLegacyDataModeLocked(enabled) && readModeLocked() == normalizedMode(baseMode)
                 } finally {
                     rxRestored = restoreRxVfo()
                 }
@@ -947,6 +941,8 @@ class Ic705Controller(
                 val split = readOrdinarySplitLocked() ?: return@withLock false
                 originalSatellite = satellite
                 originalSplit = split
+            } else if (variant == IcomCivVariant.IC705 && originalSplit == null) {
+                originalSplit = readOrdinarySplitLocked() ?: return@withLock false
             }
             val configured = if (usesDedicatedSatelliteMode) {
                 if (enabled && !setOrdinarySplitLocked(enabled = false)) return@withLock false
@@ -1502,14 +1498,14 @@ class Ic705Controller(
                 if (successful && rxMode != null) successful = if (variant == IcomCivVariant.IC910)
                     setIc910ModeLocked(rxMode) else sendAndWaitAck(checkNotNull(rxCommand))
                 if (successful && rxMode != null && variant != IcomCivVariant.IC910) successful = readModeLocked() == normalizedMode(rxMode)
-                if (successful && rxMode != null && variant == IcomCivVariant.IC9100) {
+                if (successful && rxMode != null && supportsData) {
                     successful = setAndReadLegacyDataModeLocked(IcomCivProtocol.isDataMode(rxMode))
                 }
                 if (successful) successful = sendAndWaitAck(selectVfoCommand(vfoA = false))
                 if (successful && txMode != null) successful = if (variant == IcomCivVariant.IC910)
                     setIc910ModeLocked(txMode) else sendAndWaitAck(checkNotNull(txCommand))
                 if (successful && txMode != null && variant != IcomCivVariant.IC910) successful = readModeLocked() == normalizedMode(txMode)
-                if (successful && txMode != null && variant == IcomCivVariant.IC9100) {
+                if (successful && txMode != null && supportsData) {
                     successful = setAndReadLegacyDataModeLocked(IcomCivProtocol.isDataMode(txMode))
                 }
                 successful
@@ -1587,7 +1583,7 @@ class Ic705Controller(
             IcomCivProtocol.buildIc820SplitModeCommand(enabled)
         } else IcomCivProtocol.buildSplitModeCommand(enabled)
         Log.d(tag, "CMD split ${if (enabled) "ON" else "OFF"} → ${commandHex(command)}")
-        if (ownsSatelliteLayout) lastSplitWrite = enabled
+        if (ownsSatelliteLayout || variant == IcomCivVariant.IC705) lastSplitWrite = enabled
         if (!sendAndWaitAck(command)) return false
         if (variant != IcomCivVariant.IC705 && !ownsSatelliteLayout) return true
         val payload = sendAndReadResponse(IcomCivProtocol.buildReadSplitModeCommand(), IcomCivProtocol.CMD_DUPLEX_SPLIT)

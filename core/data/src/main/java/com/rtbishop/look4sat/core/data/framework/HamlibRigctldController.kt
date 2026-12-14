@@ -32,6 +32,17 @@ class HamlibRigctldController(
 ) : IRadioController {
 
     private val ioMutex = Mutex()
+    private var originalVfo: String? = null
+    private var selectedVfo: String? = null
+    private var originalSplit: Boolean? = null
+    private var selectedSplit: Boolean? = null
+
+    private fun clearLayout() {
+        originalVfo = null
+        selectedVfo = null
+        originalSplit = null
+        selectedSplit = null
+    }
     private var pendingInput = ByteArray(0)
 
     @Volatile private var connected = false
@@ -42,6 +53,7 @@ class HamlibRigctldController(
     override suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
         if (isConnected) return@withContext true
         if (endpoint.isBlank()) return@withContext false
+        clearLayout()
         try {
             isConnected = transport.connect()
             val ready = isConnected && ioMutex.withLock {
@@ -70,8 +82,20 @@ class HamlibRigctldController(
 
     override suspend fun disconnect(): Unit = withContext(Dispatchers.IO + NonCancellable) {
         try {
-            if (isConnected && pttReadbackSupported && !receiveOnly) withTimeoutOrNull(DISCONNECT_PTT_TIMEOUT_MS) {
-                ioMutex.withLock { setPttLocked(false) }
+            if (isConnected && !receiveOnly) withTimeoutOrNull(DISCONNECT_PTT_TIMEOUT_MS) {
+                ioMutex.withLock {
+                    if (pttReadbackSupported && !setPttLocked(false)) return@withLock
+                    val split = originalSplit
+                    val vfo = originalVfo
+                    if (split != null && selectedSplit != null && split != selectedSplit &&
+                        readSplitStateLocked() == selectedSplit && !writeSplitLocked(split)) {
+                        Log.w(TAG, "Split restoration was not confirmed")
+                    }
+                    if (vfo != null && selectedVfo != null && vfo != selectedVfo &&
+                        readVfoLocked() == selectedVfo && !writeVfoLocked(vfo)) {
+                        Log.w(TAG, "VFO restoration was not confirmed")
+                    }
+                }
             }
             transport.disconnect()
         } catch (error: Exception) {
@@ -85,7 +109,9 @@ class HamlibRigctldController(
 
     override suspend fun setFrequency(frequencyHz: Long): Boolean = withContext(Dispatchers.IO) {
         if (!supportsFrequencyControl) return@withContext false
-        ioMutex.withLock { setCommandLocked("\\set_freq $frequencyHz") }
+        ioMutex.withLock {
+            frequencyHz > 0 && setCommandLocked("\\set_freq $frequencyHz") && readFrequencyLocked() == frequencyHz
+        }
     }
 
     override suspend fun setMode(mode: String): Boolean = withContext(Dispatchers.IO) {
@@ -96,7 +122,9 @@ class HamlibRigctldController(
         } else {
             0
         }
-        ioMutex.withLock { setCommandLocked("\\set_mode $hamlibMode $passband") }
+        ioMutex.withLock {
+            setCommandLocked("\\set_mode $hamlibMode $passband") && matchesModeLocked(false, hamlibMode, passband)
+        }
     }
 
     override suspend fun setDataMode(enabled: Boolean, baseMode: String): Boolean {
@@ -110,7 +138,9 @@ class HamlibRigctldController(
             val target = dataModeTarget(enabled, baseMode)
             val hamlibMode = toHamlibMode(target) ?: return@withContext false
             val passband = if (target.equals("FM-N", ignoreCase = true)) NARROW_FM_PASSBAND_HZ else 0
-            ioMutex.withLock { setCommandLocked("\\set_split_mode $hamlibMode $passband") }
+            ioMutex.withLock {
+                setCommandLocked("\\set_split_mode $hamlibMode $passband") && matchesModeLocked(true, hamlibMode, passband)
+            }
         }
 
     override suspend fun setCtcssMode(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
@@ -152,14 +182,14 @@ class HamlibRigctldController(
 
     override suspend fun setVfo(vfoA: Boolean): Boolean = withContext(Dispatchers.IO) {
         if (!supportsFrequencyControl) return@withContext false
-        ioMutex.withLock { setCommandLocked("\\set_vfo ${if (vfoA) "VFOA" else "VFOB"}") }
+        ioMutex.withLock { selectVfoLocked(if (vfoA) "VFOA" else "VFOB") }
     }
 
     override suspend fun setSplitMode(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
         if (!supportsFrequencyControl || receiveOnly) return@withContext false
         ioMutex.withLock {
-            setCommandLocked("\\set_split_vfo ${if (enabled) 1 else 0} VFOB") &&
-                readSplitStateLocked() == enabled
+            if (originalSplit == null) originalSplit = readSplitStateLocked() ?: return@withLock false
+            writeSplitLocked(enabled)
         }
     }
 
@@ -172,17 +202,17 @@ class HamlibRigctldController(
             if (txMode != null && normalizedTx == null) return@withContext false
             ioMutex.withLock {
                 // Duplex initialization may leave VFO-B selected after setting its frequency.
-                if (!setCommandLocked("\\set_vfo VFOA")) return@withLock false
+                if (!selectVfoLocked("VFOA")) return@withLock false
                 if (normalizedRx != null && !setCommandLocked("\\set_mode $normalizedRx 0")) {
                     return@withLock false
                 }
-                if (normalizedRx != null && readModeLocked() != fromHamlibMode(normalizedRx)) {
+                if (normalizedRx != null && !matchesModeLocked(false, normalizedRx)) {
                     return@withLock false
                 }
                 if (normalizedTx != null && !setCommandLocked("\\set_split_mode $normalizedTx 0")) {
                     return@withLock false
                 }
-                normalizedTx == null || readSplitModeLocked() == fromHamlibMode(normalizedTx)
+                normalizedTx == null || matchesModeLocked(true, normalizedTx)
             }
         }
 
@@ -191,7 +221,7 @@ class HamlibRigctldController(
         ioMutex.withLock {
             var restored = false
             val configured = try {
-                if (!setCommandLocked("\\set_vfo VFOB")) {
+                if (!selectVfoLocked("VFOB")) {
                     false
                 } else if (toneHz != null) {
                     toneHz.isFinite() && toneHz in 0.0..999.9 &&
@@ -201,7 +231,7 @@ class HamlibRigctldController(
                     setCommandLocked("\\set_func TONE 0")
                 }
             } finally {
-                restored = withContext(NonCancellable + Ft4CatBudget.cleanup) { setCommandLocked("\\set_vfo VFOA") }
+                restored = withContext(NonCancellable + Ft4CatBudget.cleanup) { selectVfoLocked("VFOA") }
             }
             configured && restored
         }
@@ -211,7 +241,10 @@ class HamlibRigctldController(
 
     override suspend fun setTxVfoFrequency(frequencyHz: Long): Boolean = withContext(Dispatchers.IO) {
         if (!supportsFrequencyControl || receiveOnly) return@withContext false
-        ioMutex.withLock { setCommandLocked("\\set_split_freq $frequencyHz") }
+        ioMutex.withLock {
+            frequencyHz > 0 && setCommandLocked("\\set_split_freq $frequencyHz") &&
+                commandLocked("\\get_split_freq", 1)?.singleOrNull()?.toLongOrNull() == frequencyHz
+        }
     }
 
     override suspend fun readWorkingFrequency(): Long? = withContext(Dispatchers.IO) {
@@ -251,16 +284,42 @@ class HamlibRigctldController(
             ?.firstOrNull()
             ?.let(::fromHamlibMode)
 
-    private suspend fun readSplitModeLocked(): String? =
-        commandLocked("\\get_split_mode", expectedLines = 2)
-            ?.firstOrNull()
-            ?.let(::fromHamlibMode)
+    private suspend fun readVfoLocked() = commandLocked("\\get_vfo", 1)?.singleOrNull()
+        ?.takeIf { it == "VFOA" || it == "VFOB" }
+
+    private suspend fun selectVfoLocked(name: String): Boolean {
+        if (originalVfo == null) originalVfo = readVfoLocked() ?: return false
+        return writeVfoLocked(name)
+    }
+
+    private suspend fun writeVfoLocked(name: String): Boolean {
+        if (!setCommandLocked("\\set_vfo $name")) return false
+        selectedVfo = name
+        return readVfoLocked() == name
+    }
+
+    private suspend fun writeSplitLocked(enabled: Boolean): Boolean {
+        if (!setCommandLocked("\\set_split_vfo ${if (enabled) 1 else 0} VFOB")) return false
+        selectedSplit = enabled
+        return readSplitStateLocked() == enabled
+    }
+
+    // Preserve DATA sideband here. The display conversion collapses both packet sidebands to DIG.
+    private suspend fun matchesModeLocked(split: Boolean, mode: String, bandwidth: Int = 0): Boolean {
+        val reply = commandLocked(if (split) "\\get_split_mode" else "\\get_mode", 2) ?: return false
+        val width = reply[1].toIntOrNull() ?: return false
+        return reply[0].equals(mode, ignoreCase = true) && (bandwidth == 0 || width == bandwidth)
+    }
 
     private suspend fun readSplitStateLocked(): Boolean? =
         commandLocked("\\get_split_vfo", expectedLines = 2)
-            ?.firstOrNull()
-            ?.toIntOrNull()
-            ?.let { it != 0 }
+            ?.let { reply ->
+                when (reply[0]) {
+                    "0" -> false
+                    "1" -> true.takeIf { reply[1] == "VFOB" }
+                    else -> null
+                }
+            }
 
     private suspend fun setCommandLocked(command: String): Boolean =
         commandLocked(command, expectedLines = 1)?.singleOrNull() == "RPRT 0"

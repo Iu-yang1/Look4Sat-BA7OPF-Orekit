@@ -132,9 +132,14 @@ interface IRadioController {
     suspend fun setSplitModes(rxMode: String?, txMode: String?): Boolean {
         if (!setVfo(vfoA = true)) return false
         if (rxMode != null && !setMode(rxMode)) return false
-        if (!setVfo(vfoA = false)) return false
-        if (txMode != null && !setMode(txMode)) return false
-        return setVfo(vfoA = true)
+        if (txMode == null) return true
+        var restored = false
+        val configured = try {
+            setVfo(vfoA = false) && setMode(txMode)
+        } finally {
+            restored = withContext(NonCancellable) { setVfo(vfoA = true) }
+        }
+        return configured && restored
     }
 
     /**

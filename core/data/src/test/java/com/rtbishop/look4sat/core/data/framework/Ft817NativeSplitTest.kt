@@ -7,6 +7,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Ft817NativeSplitTest {
+    @Test fun disconnectDoesNotUndoAnOperatorSplitChangeAfterReadOnlySetup() = runBlocking {
+        val wire = Radio().apply { split = true }
+        val radio = Ft817Controller(null, "sim", wire)
+        assertTrue(radio.connect())
+        assertTrue(radio.setSplitMode(true))
+        wire.split = false
+        radio.disconnect()
+        assertFalse(wire.split)
+        assertFalse(0x02 in wire.opcodes)
+    }
+
     internal class Radio : RadioTransport {
         override var isConnected = false
         var aSelected = true

@@ -58,6 +58,7 @@ class Ft817Controller(
     // Capture the operator's selected receive VFO; never infer its identity from frequency.
     private var presetRxVfoA: Boolean? = null
     private var originalSplit: Boolean? = null
+    private var appliedSplit: Boolean? = null
     private var originalDigitalMode: Int? = null
     private var appliedDigitalMode: Int? = null
 
@@ -75,6 +76,7 @@ class Ft817Controller(
             recentTransactions.clear()
             presetRxVfoA = null
             originalSplit = null
+            appliedSplit = null
             originalDigitalMode = null
             appliedDigitalMode = null
             isConnected = transport.connect()
@@ -102,7 +104,10 @@ class Ft817Controller(
             if (isConnected) withTimeoutOrNull(PTT_OFF_TIMEOUT_MS) {
                 if (pttOff()) {
                     ioMutex.withLock { restoreDigitalModeLocked() }
-                    originalSplit?.let { setSplitMode(it) }
+                    val original = originalSplit
+                    val owned = appliedSplit
+                    if (original != null && owned != null && original != owned &&
+                        ioMutex.withLock { readSplitLocked() } == owned) setSplitMode(original)
                 }
             }
             transport.disconnect()
@@ -181,6 +186,7 @@ class Ft817Controller(
             if (originalSplit == null) originalSplit = current
             if (current == enabled) return@withLock true
             if (!sendCommandWithAck(Ft817CatProtocol.buildSplitCommand(enabled))) return@withLock false
+            appliedSplit = enabled
             delay(FT817_FREQUENCY_SETTLE_MS)
             readSplitLocked() == enabled
         }

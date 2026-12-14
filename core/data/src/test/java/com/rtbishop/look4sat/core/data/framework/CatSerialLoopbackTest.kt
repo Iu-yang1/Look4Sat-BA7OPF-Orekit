@@ -46,6 +46,11 @@ class CatSerialLoopbackTest {
                                         0x04 -> byteArrayOf(0x04,mode.toByte())
                                         0x05 -> { frequency=IcomCivProtocol.decodeFrequencyBcd(bytes.copyOfRange(5,10)); byteArrayOf(0xfb.toByte()) }
                                         0x06 -> { mode=frame[5]; byteArrayOf(0xfb.toByte()) }
+                                        0x1a -> {
+                                            check(model == "IC9700" && frame[5] == 6)
+                                            if (frame.size == 7) byteArrayOf(0x1a, 6, 0, 0)
+                                            else { check(frame[6] == 0); byteArrayOf(0xfb.toByte()) }
+                                        }
                                         0x1c -> if(frame.size==7) byteArrayOf(0x1c,0,ptt.toByte()) else {
                                             ptt=frame[6]; byteArrayOf(0xfb.toByte())
                                         }
