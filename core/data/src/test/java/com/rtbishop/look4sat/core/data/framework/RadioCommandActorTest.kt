@@ -15,6 +15,30 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RadioCommandActorTest {
+    @Test fun queueAndIoShareOneBudgetAndStopPrecedesPendingWrites() = runTest {
+        val events = mutableListOf<String>()
+        val actor = RadioCommandActor(backgroundScope, nanoTime = { testScheduler.currentTime * 1_000_000L }) { _, _ -> }
+        val slow = async { actor.execute { kotlinx.coroutines.delay(80); events += "reply" } }
+        runCurrent()
+        val stale = async { runCatching { actor.executePttOn { events += "on" } } }
+        val next = async { runCatching {
+            actor.execute(100) {
+                events += "write"
+                kotlinx.coroutines.delay(30)
+                events += "late"
+            }
+        } }
+        runCurrent()
+        val stop = async { actor.executePttOff { events += "off" } }
+        slow.await()
+        stop.await()
+        assertTrue(stale.await().isFailure)
+        assertTrue(next.await().exceptionOrNull() is CancellationException)
+        assertEquals(100L, testScheduler.currentTime)
+        assertEquals(listOf("reply", "off", "write"), events)
+        assertEquals(42, actor.execute { 42 })
+    }
+
     @Test fun slowReplyStopsTheNextFrameButAllowsRoleRestoration() = runTest {
         var now = 6_000L
         val clock = SystemDisciplinedClock(object : MonotonicTimeSource {

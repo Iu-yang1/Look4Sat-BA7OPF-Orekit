@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 /** 所有 CAT、频率、模式、tone 与 PTT 操作共用的串行命令通道。 */
 class RadioCommandActor(
     scope: CoroutineScope,
+    private val nanoTime: () -> Long = System::nanoTime,
     private val stateChanged: (busy: Boolean, failure: String?) -> Unit
 ) {
     private enum class Kind { NORMAL, PTT_ON, PTT_OFF }
@@ -46,8 +47,6 @@ class RadioCommandActor(
     private val pttGeneration = AtomicLong(0L)
     private val commandStateLock = Any()
     private var urgentPending = 0
-    private var activeInterruptible: CompletableDeferred<*>? = null
-    private var activePttOn: CompletableDeferred<*>? = null
 
     init {
         scope.launch {
@@ -104,7 +103,7 @@ class RadioCommandActor(
             deadlineNanos = if (kind == Kind.PTT_OFF) {
                 Long.MAX_VALUE
             } else {
-                System.nanoTime() + timeoutMillis * NANOS_PER_MILLI
+                nanoTime() + timeoutMillis * NANOS_PER_MILLI
             },
             timeoutMillis = timeoutMillis
         )
@@ -127,11 +126,14 @@ class RadioCommandActor(
     @Suppress("UNCHECKED_CAST")
     private suspend fun executeUnchecked(command: Command<*>) {
         command as Command<Any?>
-        if (command.kind != Kind.PTT_OFF) prioritizeUrgentAndMarkActive(command)
+        if (command.kind != Kind.PTT_OFF) drainUrgent()
         try {
+            val remainingNanos = if (command.kind == Kind.PTT_OFF) {
+                command.timeoutMillis * NANOS_PER_MILLI
+            } else command.deadlineNanos - nanoTime()
             val skipReason = when {
                 !command.result.isActive -> "Command caller was cancelled"
-                System.nanoTime() >= command.deadlineNanos -> "Radio command expired in queue"
+                remainingNanos <= 0 -> "Radio command expired in queue"
                 command.kind == Kind.PTT_ON && command.pttGeneration != pttGeneration.get() ->
                     "PTT ON command was invalidated"
                 else -> null
@@ -143,7 +145,8 @@ class RadioCommandActor(
             stateChanged(true, null)
             val result = try {
                 withContext(command.result) {
-                    withTimeout(command.timeoutMillis) { runCatching { command.operation() } }
+                    val remainingMillis = 1 + (remainingNanos - 1) / NANOS_PER_MILLI
+                    withTimeout(remainingMillis) { runCatching { command.operation() } }
                 }
             } catch (error: Throwable) {
                 Result.failure(error)
@@ -159,25 +162,13 @@ class RadioCommandActor(
             command.result.complete(result)
         } finally {
             synchronized(commandStateLock) {
-                if (activeInterruptible === command.result) activeInterruptible = null
-                if (activePttOn === command.result) activePttOn = null
                 if (command.kind == Kind.PTT_OFF) urgentPending = (urgentPending - 1).coerceAtLeast(0)
             }
         }
     }
 
-    private suspend fun prioritizeUrgentAndMarkActive(command: Command<*>) {
-        while (true) {
-            val canStart = synchronized(commandStateLock) {
-                if (urgentPending == 0) {
-                    activeInterruptible = command.result
-                    if (command.kind == Kind.PTT_ON) activePttOn = command.result
-                    true
-                } else {
-                    false
-                }
-            }
-            if (canStart) return
+    private suspend fun drainUrgent() {
+        while (synchronized(commandStateLock) { urgentPending > 0 }) {
             executeUnchecked(urgentQueue.receive())
         }
     }
