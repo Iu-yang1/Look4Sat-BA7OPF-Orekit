@@ -1260,6 +1260,30 @@ class RadioTrackingServiceTest {
         fixture.close()
     }
     @Test
+    fun retiredSessionSkipsPendingTuningAndKeyingButAllowsStopAndClose() = runTest {
+        val actor = RadioCommandActor(backgroundScope) { _, _ -> }
+        val delegate = FakeRadioController()
+        var current = true
+        val radio = SerialRadioController(delegate, actor) { current }
+        assertTrue(radio.connect())
+        val wait = CompletableDeferred<Unit>()
+        val blocker = async { actor.execute { wait.await() } }
+        val tuning = async { runCatching { radio.setFrequency(145_915_000L) } }
+        val on = async { radio.pttOn() }
+        runCurrent()
+        current = false
+        wait.complete(Unit)
+        blocker.await()
+        assertTrue(tuning.await().isFailure)
+        assertFalse(on.await())
+        assertFalse(radio.isConnected)
+        assertTrue(radio.pttOff())
+        radio.disconnect()
+        assertFalse(delegate.isConnected)
+        assertFalse(delegate.operations.any { it.startsWith("frequency:") || it == "ptt:on" })
+    }
+
+    @Test
     fun radioCommandActorSerializesConcurrentCommands() = runTest {
         var active = 0
         var maximumActive = 0

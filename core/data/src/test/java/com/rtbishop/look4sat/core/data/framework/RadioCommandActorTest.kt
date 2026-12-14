@@ -15,6 +15,23 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RadioCommandActorTest {
+    @Test fun independentStopBypassesBusyCatAndInvalidatesQueuedKeying() = runTest {
+        val generation = java.util.concurrent.atomic.AtomicLong()
+        val cat = RadioCommandActor(backgroundScope, pttGeneration = generation) { _, _ -> }
+        val line = RadioCommandActor(backgroundScope, pttGeneration = generation) { _, _ -> }
+        val unblock = CompletableDeferred<Unit>()
+        val read = async { cat.execute { unblock.await() } }
+        var keyed = false
+        val on = async { runCatching { cat.executePttOn { keyed = true } } }
+        runCurrent()
+        assertTrue(line.executePttOff { true })
+        assertFalse(read.isCompleted)
+        unblock.complete(Unit)
+        read.await()
+        assertTrue(on.await().isFailure)
+        assertFalse(keyed)
+    }
+
     @Test fun queueAndIoShareOneBudgetAndStopPrecedesPendingWrites() = runTest {
         val events = mutableListOf<String>()
         val actor = RadioCommandActor(backgroundScope, nanoTime = { testScheduler.currentTime * 1_000_000L }) { _, _ -> }

@@ -127,7 +127,7 @@ class RadioTrackingService(
     private var txController: IRadioController? = null
     private var rxController: IRadioController? = null
     @Volatile private var usbPttTransport: RadioTransport? = null
-    private var separateUsbPtt = false
+    @Volatile private var separateUsbPtt = false
     private var connectedCatPttSupported = true
     private var trackingJob: Job? = null
     private var remoteMonitorJob: Job? = null
@@ -272,15 +272,23 @@ class RadioTrackingService(
     private var dataModeUsesSplit = false
     private var nextLeaseId = 1L
     private val commandLatencyEstimator = RadioCommandLatencyEstimator()
-    private val commandActor = RadioCommandActor(appScope) { busy, failure ->
+    private val connectionEpoch = AtomicLong()
+    private val keyingEpoch = AtomicLong()
+    private val activeCommands = AtomicInteger()
+    private fun newCommandActor() = RadioCommandActor(appScope, pttGeneration = keyingEpoch) { busy, failure ->
+        activeCommands.addAndGet(if (busy) 1 else -1)
         _state.update { current ->
             current.copy(
-                commandBusy = busy,
+                commandBusy = activeCommands.get() > 0,
                 lastCommandError = failure ?: current.lastCommandError,
                 errorMessage = failure ?: current.errorMessage
             )
         }
     }
+    private val commandActor = newCommandActor()
+    private val receiverActor = newCommandActor()
+    private val externalLineActor = newCommandActor()
+    private val lineActor get() = if (separateUsbPtt) externalLineActor else commandActor
     private val hasTransmitClaim: Boolean
         get() = transmitPreparing || activeTxLease != null || manualOwner != RadioTransmitOwner.NONE
 
@@ -362,6 +370,7 @@ class RadioTrackingService(
     private suspend fun connectRadiosLocked() {
         cancelTrackingAndJoin()
         emergencyPttOff()
+        connectionEpoch.incrementAndGet()
         closeUsbPttPort()
         withContext(NonCancellable) {
             for ((leg, controller) in listOf("tx" to txController, "rx" to rxController)) {
@@ -739,7 +748,9 @@ class RadioTrackingService(
                 )
             }
         }
-        return SerialRadioController(controller, commandActor)
+        val epoch = connectionEpoch.get()
+        val actor = if (isTx || sharedTransport != null) commandActor else receiverActor
+        return SerialRadioController(controller, actor) { connectionEpoch.get() == epoch }
     }
 
     private fun usesSatelliteLayout(profile: RadioProfile, settings: RadioControlSettings): Boolean =
@@ -780,6 +791,7 @@ class RadioTrackingService(
         cancelTrackingAndJoin()
         emergencyPttOff()
         val pttStateAfterRelease = _state.value.pttState
+        connectionEpoch.incrementAndGet()
         closeUsbPttPort()
         withContext(NonCancellable) {
             for ((leg, controller) in listOf("tx" to txController, "rx" to rxController)) {
@@ -816,7 +828,7 @@ class RadioTrackingService(
     private suspend fun closeUsbPttPort() = withContext(NonCancellable) {
         val port = usbPttTransport
         try {
-            if (separateUsbPtt && port != null) commandActor.execute { port.disconnect() }
+            if (separateUsbPtt && port != null) externalLineActor.execute { port.disconnect() }
         } finally {
             usbPttTransport = null
             separateUsbPtt = false
@@ -1098,7 +1110,7 @@ class RadioTrackingService(
         if (catPorts.any { address -> port.sharesUsbPortWith(address) ||
                 parseUsbSerialSelector(address)?.let { usbSelectorsOverlap(it, endpoint) } == true }) return false
         if (!port.reserveUsbPtt(settings.ptt.line, settings.ptt.activeHigh)) return false
-        if (!commandActor.execute { port.connect() }) return false
+        if (!externalLineActor.execute { port.connect() }) return false
         usbPttTransport = port
         separateUsbPtt = true
         return true
@@ -1418,8 +1430,8 @@ class RadioTrackingService(
             }
             check(isOnTime()) { "FT4 keying deadline was missed" }
             val confirmed = withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) {
-                if (lease.usbPtt) commandActor.executePttOn(lease.pttSafetyGeneration) {
-                    isOnTime() && usbPttTransport?.setUsbPtt(true) == true
+                if (lease.usbPtt) lineActor.executePttOn(lease.pttSafetyGeneration) {
+                    activeTxLease == lease && controller.isConnected && isOnTime() && usbPttTransport?.setUsbPtt(true) == true
                 } else controller.pttOnIfGeneration(lease.pttSafetyGeneration, isOnTime)
             } == true
             check(confirmed) { "PTT ON was not confirmed" }
@@ -1526,7 +1538,7 @@ class RadioTrackingService(
         return withContext(NonCancellable) {
             if (activeTxLease?.usbPtt == true) {
                 return@withContext withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) {
-                    commandActor.executePttOff { usbPttTransport?.setUsbPtt(false) == true }
+                    releaseUsbLine()
                 } == true
             }
             val controller = txController
@@ -1604,7 +1616,7 @@ class RadioTrackingService(
         val acknowledged = priorAcknowledged ?: withContext(NonCancellable) {
             if (activeTxLease?.usbPtt == true) {
                 withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) {
-                    commandActor.executePttOff { usbPttTransport?.setUsbPtt(false) == true }
+                    releaseUsbLine()
                 } == true
             } else if (controller?.isConnected == true) {
                 withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) { controller.pttOff() } == true
@@ -1638,6 +1650,11 @@ class RadioTrackingService(
             if (error == null) ControlDiagnosticSeverity.INFO else ControlDiagnosticSeverity.ERROR
         )
         if (error == null && _state.value.isActive) tuningWake.trySend(Unit)
+    }
+
+    private suspend fun releaseUsbLine(): Boolean {
+        val port = usbPttTransport ?: return false
+        return lineActor.executePttOff { port.setUsbPtt(false) }
     }
 
     private suspend fun restoreDataModeLocked(): Boolean {

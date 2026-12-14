@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 class RadioCommandActor(
     scope: CoroutineScope,
     private val nanoTime: () -> Long = System::nanoTime,
+    private val pttGeneration: AtomicLong = AtomicLong(),
     private val stateChanged: (busy: Boolean, failure: String?) -> Unit
 ) {
     private enum class Kind { NORMAL, PTT_ON, PTT_OFF }
@@ -44,7 +45,6 @@ class RadioCommandActor(
 
     private val queue = Channel<Command<*>>(NORMAL_QUEUE_CAPACITY)
     private val urgentQueue = Channel<Command<*>>(URGENT_QUEUE_CAPACITY)
-    private val pttGeneration = AtomicLong(0L)
     private val commandStateLock = Any()
     private var urgentPending = 0
 
@@ -184,17 +184,23 @@ class RadioCommandActor(
 
 class SerialRadioController(
     private val delegate: IRadioController,
-    private val actor: RadioCommandActor
+    private val actor: RadioCommandActor,
+    private val sessionCurrent: () -> Boolean = { true }
 ) : IRadioController {
+    private fun checkSession() {
+        if (!sessionCurrent()) throw CancellationException("Radio connection has changed")
+    }
     override val commandTimeoutMillis get() = delegate.commandTimeoutMillis
     private suspend fun <T> execute(operation: suspend () -> T): T {
         val budget = coroutineContext[Ft4CatBudget]
         budget?.checkBeforeCommand()
         return actor.execute(delegate.commandTimeoutMillis) {
+            checkSession()
             budget?.checkBeforeCommand()
-            if (budget == null) operation() else withContext(budget) {
-                operation().also { budget.checkBeforeCommand() }
-            }
+            val result = if (budget == null) operation() else withContext(budget) { operation() }
+            checkSession()
+            budget?.checkBeforeCommand()
+            result
         }
     }
     override val remoteState get() = delegate.remoteState
@@ -210,7 +216,7 @@ class SerialRadioController(
     override suspend fun readTrackingFrequencies(allowBandExchange: Boolean) =
         execute { delegate.readTrackingFrequencies(allowBandExchange) }
     override suspend fun startCw(text: String, wpm: Int) =
-        actor.executePttOn { delegate.startCw(text, wpm) }
+        actor.executePttOn { sessionCurrent() && delegate.startCw(text, wpm) }
     override suspend fun updateTrackingDisplay(display: com.rtbishop.look4sat.core.domain.repository.RadioTrackingDisplay) =
         execute { delegate.updateTrackingDisplay(display) }
     override suspend fun prepareTrackingContext(contextKey: String) = execute { delegate.prepareTrackingContext(contextKey) }
@@ -228,11 +234,12 @@ class SerialRadioController(
         execute { delegate.setNativeCwOptions(options) }
     override suspend fun handsetMacroCommand(data: ByteArray) = execute { delegate.handsetMacroCommand(data) }
     override suspend fun offlineEphemerisCommand(data: ByteArray) = execute { delegate.offlineEphemerisCommand(data) }
-    override val isConnected: Boolean get() = delegate.isConnected
+    override val isConnected: Boolean get() = sessionCurrent() && delegate.isConnected
     override val supportsPttReadback get() = delegate.supportsPttReadback
     override suspend fun readPttState() = execute(operation = delegate::readPttState)
-    override suspend fun connect() = actor.execute(CONNECT_TIMEOUT_MILLIS, delegate::connect)
-    override suspend fun disconnect() = execute(operation = delegate::disconnect)
+    override suspend fun connect() = actor.execute(CONNECT_TIMEOUT_MILLIS) { sessionCurrent() && delegate.connect() }
+    // A retired session still owns its handles until cleanup completes.
+    override suspend fun disconnect() = actor.execute(delegate.commandTimeoutMillis, delegate::disconnect)
     override suspend fun setAudioForeground(enabled: Boolean) = execute { delegate.setAudioForeground(enabled) }
     override suspend fun setRadioMonitor(enabled: Boolean) = execute { delegate.setRadioMonitor(enabled) }
     override suspend fun recordingAction(action: com.rtbishop.look4sat.core.domain.model.RadioRecordingAction) = execute { delegate.recordingAction(action) }
@@ -250,12 +257,12 @@ class SerialRadioController(
     override suspend fun setCtcssMode(enabled: Boolean) = execute { delegate.setCtcssMode(enabled) }
     override suspend fun setCtcssTone(toneHz: Double) = execute { delegate.setCtcssTone(toneHz) }
     override suspend fun readFrequencyAndMode() = execute(operation = delegate::readFrequencyAndMode)
-    override suspend fun pttOn() = actor.executePttOn(operation = delegate::pttOn)
+    override suspend fun pttOn() = pttOnIfGeneration(pttSafetyGeneration())
     override fun pttSafetyGeneration() = actor.currentPttGeneration()
     override suspend fun pttOnIfGeneration(expectedGeneration: Long) =
-        actor.executePttOn(expectedGeneration, delegate::pttOn)
+        pttOnIfGeneration(expectedGeneration) { true }
     override suspend fun pttOnIfGeneration(expectedGeneration: Long, isOnTime: () -> Boolean) =
-        actor.executePttOn(expectedGeneration) { isOnTime() && delegate.pttOn() }
+        actor.executePttOn(expectedGeneration) { sessionCurrent() && isOnTime() && delegate.pttOn() }
     override suspend fun pttOff() = actor.executePttOff(delegate::pttOff)
     override fun invalidatePendingPttOn() = actor.invalidatePendingPttOn()
     override suspend fun setBand(frequencyHz: Long) = execute { delegate.setBand(frequencyHz) }
