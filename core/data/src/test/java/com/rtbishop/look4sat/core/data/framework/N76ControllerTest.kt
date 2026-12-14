@@ -624,7 +624,8 @@ class N76ControllerTest {
 
     private class SimulatedN76 : RadioTransport {
         override var isConnected = false
-        val sent = java.util.Collections.synchronizedList(mutableListOf<N76Protocol.Packet>())
+        // Assertions iterate while the status poller is appending packets.
+        val sent = java.util.concurrent.CopyOnWriteArrayList<N76Protocol.Packet>()
         @Volatile var transmitting = false
         var secureFirst = true
         var product = 2

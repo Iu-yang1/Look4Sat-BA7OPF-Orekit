@@ -275,8 +275,7 @@ object RadioModelCatalog {
     val bluetoothModels: List<String> = listOf(
         RadioControlSettings.MODEL_YAESU_FT817, RadioControlSettings.MODEL_YAESU_FT857,
         RadioControlSettings.MODEL_YAESU_FTX1,
-        RadioControlSettings.MODEL_ICOM_IC705, RadioControlSettings.MODEL_QUANSHENG_UVK1,
-        RadioControlSettings.MODEL_QUANSHENG_UVK5V3, RadioControlSettings.MODEL_ICOM_IC9700,
+        RadioControlSettings.MODEL_ICOM_IC705, RadioControlSettings.MODEL_ICOM_IC9700,
         RadioControlSettings.MODEL_VERO_N76
     )
 
@@ -284,9 +283,17 @@ object RadioModelCatalog {
         when (transport) {
             RadioControlSettings.TRANSPORT_BLUETOOTH -> bluetoothModels
             RadioControlSettings.TRANSPORT_USB -> supportedModels.filterNot { it == n76.model || it == flex.model }
-            else -> supportedModels.filterNot { it == RadioControlSettings.MODEL_YAESU_FTX1 || it == n76.model } +
-                if (receive && transport == RadioControlSettings.TRANSPORT_TCP) listOf(sdr.model) else emptyList()
-        }
+            RadioControlSettings.TRANSPORT_TCP -> supportedModels.filterNot {
+                it == RadioControlSettings.MODEL_YAESU_FTX1 || it == n76.model ||
+                    resolve(it).protocolFamily == RadioProtocolFamily.L4S
+            } + if (receive) listOf(sdr.model) else emptyList()
+            RadioControlSettings.TRANSPORT_VOX -> if (receive) emptyList() else supportedModels
+            else -> emptyList()
+        }.filterNot { receive && requiresSingleRadio(it) }
+
+    fun requiresSingleRadio(model: String): Boolean = resolve(model).protocolFamily in setOf(
+        RadioProtocolFamily.L4S, RadioProtocolFamily.VERO_GAIA, RadioProtocolFamily.FLEX_SMARTSDR
+    )
 
     fun resolve(model: String): RadioModelDescriptor =
         byModel[model] ?: checkNotNull(byModel[RadioControlSettings.MODEL_YAESU_FT817])

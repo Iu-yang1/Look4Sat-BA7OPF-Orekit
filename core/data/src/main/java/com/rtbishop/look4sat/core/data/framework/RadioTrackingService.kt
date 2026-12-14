@@ -421,7 +421,8 @@ class RadioTrackingService(
             return
         }
         connectedCatPttSupported = profile.capabilities.ptt || (profile.isN76 && rcSettings.n76BluetoothAudio)
-        val isSplit    = rcSettings.splitMode || profile.isL4s || profile.isN76 || profile.isFlex
+        val isSplit = rcSettings.splitMode ||
+            com.rtbishop.look4sat.core.domain.model.RadioModelCatalog.requiresSingleRadio(profile.model)
         val sameEndpoint = !isSplit && txAddr.isNotBlank() && txAddr == rxAddr &&
             rcSettings.catTransport == rxSettings.catTransport
         val sharedCiv = sameEndpoint && profile.isIcom && rxProfile.isIcom && profile.civAddress != rxProfile.civAddress &&
