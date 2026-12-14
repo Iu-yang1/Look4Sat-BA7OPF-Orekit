@@ -31,6 +31,8 @@ import com.rtbishop.look4sat.core.domain.ft4.TxLease
 import com.rtbishop.look4sat.core.domain.ft4.TxRequest
 import com.rtbishop.look4sat.core.domain.predict.OrbitalPass
 import com.rtbishop.look4sat.core.domain.repository.RadioTuning
+import com.rtbishop.look4sat.core.domain.model.RadioLinkPlan
+import com.rtbishop.look4sat.core.domain.model.MissingRadio
 import com.rtbishop.look4sat.core.domain.repository.TuningEvidence
 import com.rtbishop.look4sat.core.domain.repository.IRadioController
 import com.rtbishop.look4sat.core.domain.repository.IRadioTrackingService
@@ -364,11 +366,34 @@ class RadioTrackingService(
         connectionLifecycle.connect(
             onDuplicate = { diagnose("connect/skipped", "Connection attempt already in progress") }
         ) {
-            connectRadiosLocked()
+            if (!retryPartialConnection()) connectRadiosLocked()
         }
     }
 
+    private var connectedSettings: RadioControlSettings? = null
+
+    private suspend fun retryPartialConnection(): Boolean {
+        val state = _state.value
+        val leg = state.missingRadio ?: return false
+        val settings = settingsRepo.radioControlSettings.value
+        if (settings != connectedSettings) return false
+        if (!state.canRetryRadio || hasTransmitClaim) return true
+        val radio = (if (leg == MissingRadio.TX) txController else rxController) ?: return false
+        val peer = if (leg == MissingRadio.TX) rxController else txController
+        if (peer?.isConnected != true) return false
+        val plan = RadioLinkPlan.resolve(settings)
+        val ok = connectController(radio, leg.name)
+        val txOk = txController?.isConnected == true
+        val rxOk = rxController?.isConnected == true
+        _state.update { it.copy(txConnected = txOk, rxConnected = rxOk,
+            physicalConnectionCount = if (plan.sharedCiv && (txOk || rxOk)) 1 else listOf(txOk, rxOk).count { it },
+            errorMessage = if (ok) null else "${leg.name} handshake failed") }
+        diagnose("connect/retry", "role=$leg connected=$ok shared=${plan.sharedCiv}")
+        return true
+    }
+
     private suspend fun connectRadiosLocked() {
+        connectedSettings = null
         cancelTrackingAndJoin()
         emergencyPttOff()
         connectionEpoch.incrementAndGet()
@@ -389,6 +414,7 @@ class RadioTrackingService(
         calculatorTuning = null
         _state.update { it.copy(nominalRxFrequencyHz=null, nominalTxFrequencyHz=null,
             targetRxFrequencyHz=null, targetTxFrequencyHz=null, calculatorLinked=false,
+            txTuning=null, rxTuning=null, dualRequired=false,
             txConnected=false,rxConnected=false,physicalConnectionCount=0,remoteRadio=null,
             catTransmitting=false, catTransmitStateKnown=true) }
 
@@ -431,13 +457,11 @@ class RadioTrackingService(
             return
         }
         connectedCatPttSupported = profile.capabilities.ptt || (profile.isN76 && rcSettings.n76BluetoothAudio)
-        val isSplit = rcSettings.splitMode ||
-            com.rtbishop.look4sat.core.domain.model.RadioModelCatalog.requiresSingleRadio(profile.model)
+        val plan = RadioLinkPlan.resolve(rcSettings)
+        val isSplit = plan.single
         val sameEndpoint = !isSplit && txAddr.isNotBlank() && txAddr == rxAddr &&
             rcSettings.catTransport == rxSettings.catTransport
-        val sharedCiv = sameEndpoint && profile.isIcom && rxProfile.isIcom && profile.civAddress != rxProfile.civAddress &&
-            rcSettings.baudRate == rxSettings.baudRate && profile.serialStopBits == rxProfile.serialStopBits &&
-            rcSettings.catTransport == RadioControlSettings.TRANSPORT_USB && rcSettings.rxEndpoint != null
+        val sharedCiv = plan.sharedCiv
         if (sameEndpoint && !sharedCiv) {
             _state.update { it.copy(txConnected=false, rxConnected=false, physicalConnectionCount=0,
                 errorMessage=if (profile.icomVariant == IcomCivVariant.IC820)
@@ -458,6 +482,7 @@ class RadioTrackingService(
         _state.update {
             it.copy(
                 splitMode = isSplit,
+                dualRequired = plan.dualRequired,
                 satelliteMode = isSatelliteMode,
                 txConnected = false,
                 rxConnected = false,
@@ -557,6 +582,7 @@ class RadioTrackingService(
             }
             Log.i(tag, "Dual-radio connected: txOk=$txOk rxOk=$rxOk")
         }
+        connectedSettings = rcSettings
         txController?.remoteState?.let { remoteFlow ->
             remoteMonitorJob = appScope.launch {
                 var previousTxSource = remoteFlow.value.txSource
@@ -774,6 +800,7 @@ class RadioTrackingService(
     }
 
     private suspend fun disconnectRadiosLocked() {
+        connectedSettings = null
         diagnose("disconnect/start", "disconnect requested")
         offlineSyncJob?.cancelAndJoin();offlineSyncJob=null
         macroSyncJob?.cancelAndJoin();macroSyncJob=null
@@ -800,6 +827,7 @@ class RadioTrackingService(
                 isActive = false,
                 trackingPhase = TrackingPhase.IDLE,
                 pttState = pttStateAfterRelease,
+                txTuning = null, rxTuning = null, dualRequired = false,
                 commandBusy = false,
                 txLeaseId = null,
                 satelliteMode = false,
@@ -832,14 +860,14 @@ class RadioTrackingService(
                 ?: return@withLock com.rtbishop.look4sat.core.domain.maintenance.RadioProbe(false)
             // Use the existing serialized controller. No VFO selection, tuning or mode writes.
             val working = controller.readFrequencyAndMode()
-            val pttController = txController?.takeIf { it.isConnected } ?: controller
-            val txWorking = if (pttController === controller) working else pttController.readFrequencyAndMode()
+            val pttController = txController?.takeIf { it.isConnected }
+            val txWorking = if (pttController === controller) working else pttController?.readFrequencyAndMode()
             com.rtbishop.look4sat.core.domain.maintenance.RadioProbe(
                 connected = controller.isConnected,
                 frequencyHz = working?.first,
                 mode = working?.second,
-                pttSupported = pttController.supportsPttReadback,
-                transmitting = if (pttController.supportsPttReadback) pttController.readPttState() else null,
+                pttSupported = pttController?.supportsPttReadback == true,
+                transmitting = if (pttController?.supportsPttReadback == true) pttController.readPttState() else null,
                 // Some controllers select the other VFO to read it. A normal check must not do that.
                 txFrequencyHz = if (_state.value.splitMode) _state.value.txFrequencyHz else txWorking?.first,
                 txMode = _state.value.txMode ?: txWorking?.second
@@ -957,6 +985,7 @@ class RadioTrackingService(
             if (calculatorPair != null) nominal = calculatorPair.nominalTxHz
             val controller = checkNotNull(txController) { "TX radio is not connected" }
             check(controller.isConnected) { "TX radio is not connected" }
+            check(!current.dualRequired || rxController?.isConnected == true) { "RX radio is not connected" }
             check(refreshCatTransmitState()) { "CAT transmit state is unknown or the radio is transmitting" }
             val audioSettings=settingsRepo.radioControlSettings.value
             if(audioSettings.radioModel==RadioControlSettings.MODEL_ICOM_IC705 &&
@@ -1463,6 +1492,7 @@ class RadioTrackingService(
             val controller = checkNotNull(txController) { "TX radio is not connected" }
             val isOnTime = {
                 activeTxLease == lease && orbit?.current?.invoke() != false &&
+                    (lease.diagnostic || !_state.value.dualRequired || rxController?.isConnected == true) &&
                     (lease.keyingDeadlineNanos?.let { clock.snapshot().monotonicNanos < it } ?: true)
             }
             check(isOnTime()) { "FT4 keying deadline was missed" }

@@ -82,8 +82,15 @@ data class RadioTrackingState(
     val externalPtt: com.rtbishop.look4sat.core.domain.model.RadioPttMethod? = null,
     val referenceSaveState: ReferenceSaveState = ReferenceSaveState.IDLE,
     val txTuning: RadioTuning? = null,
-    val rxTuning: RadioTuning? = null
+    val rxTuning: RadioTuning? = null,
+    val dualRequired: Boolean = false
 ) {
+    val missingRadio get() = when {
+        !dualRequired || txConnected == rxConnected -> null
+        txConnected -> com.rtbishop.look4sat.core.domain.model.MissingRadio.RX
+        else -> com.rtbishop.look4sat.core.domain.model.MissingRadio.TX
+    }
+    val canRetryRadio get() = missingRadio != null && !isActive && !frequencyEditingLocked && !commandBusy
     val referenceEditingLocked get() = transmitPreparing || txLeaseId!=null || transmitOwner!=RadioTransmitOwner.NONE ||
         offlineSyncProgress!=null || trackingPhase==TrackingPhase.INITIALIZING ||
         (txConnected || rxConnected || remoteRadio?.connected==true) && frequencyEditingLocked

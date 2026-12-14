@@ -237,6 +237,11 @@ private fun toneText(tone: Double?): String = if (tone == null) stringResource(R
 @Composable
 internal fun RadioTrackingButtons(control: RadioControlSubState, onAction: (RadarAction) -> Unit) {
     val connected = control.txPanel.isConnected || control.rxPanel.isConnected
+    control.missingRadio?.let { missing ->
+        com.rtbishop.look4sat.core.presentation.RadioRetryRow(missing, control.canRetryRadio) {
+            onAction(RadarAction.ConnectRadios)
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stacked = stackRadioActionButtons(maxWidth.value, LocalDensity.current.fontScale)
         val connect: @Composable (Modifier) -> Unit = { modifier ->

@@ -371,6 +371,8 @@ class RadarViewModel(
                             selectedFrequency = selectedLiveDownlinkFrequency(rows, state.transceivers.selectedUuid)
                         ),
                         radioControl = state.radioControl.copy(
+                            missingRadio = svc.missingRadio,
+                            canRetryRadio = svc.canRetryRadio,
                             txPanel = RadioPanelState(
                                 label = "TX (Uplink)",
                                 isConnected = svc.txConnected,

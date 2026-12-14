@@ -67,6 +67,36 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RadioTrackingServiceTest {
+    @Test fun retryOnlyReopensMissingEndpointAndCannotKeyPartialPair() = runTest {
+        for (missingTx in listOf(true, false)) {
+            val tx = FakeRadioController()
+            val rx = FakeRadioController()
+            val fixture = Fixture(backgroundScope, tx, rx)
+            val missing = if (missingTx) tx else rx
+            val healthy = if (missingTx) rx else tx
+            missing.beforeConnect = { error("handshake") }
+            fixture.service.connectRadios()
+            val state = fixture.service.state.value
+            assertEquals(if (missingTx) "TX" else "RX", state.missingRadio?.name)
+            assertTrue(state.canRetryRadio)
+            assertTrue(healthy.isConnected)
+            fixture.startTracking()
+            runCurrent()
+            assertTrue(runCatching { fixture.service.beginTransmit(fixture.request(800)) }.isFailure)
+            assertFalse("ptt:on" in tx.operations)
+            fixture.service.stopTracking()
+            runCurrent()
+            missing.beforeConnect = null
+            fixture.service.connectRadios()
+            assertTrue(tx.isConnected && rx.isConnected)
+            assertNull(fixture.service.state.value.missingRadio)
+            assertEquals(1, healthy.operations.count { it == "connect" })
+            assertFalse("disconnect" in healthy.operations)
+            assertEquals(2, missing.operations.count { it == "connect" })
+            fixture.close()
+        }
+    }
+
     @Test fun stopDuringOrbitCalculationDoesNotWaitOrAuthorizeTheOldRequest() = runTest {
         val tx = FakeRadioController()
         val fixture = Fixture(backgroundScope, tx, FakeRadioController())

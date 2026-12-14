@@ -7,6 +7,24 @@ import org.junit.Test
 
 /** Catalog coverage only. Device acknowledgement and RF verification require separate evidence. */
 class RadioRouteMatrixTest {
+    @Test fun legacyDualSettingsKeepAddressesAndIndependentPttPolarity() {
+        val legacy = RadioControlSettings(true, Cat.MODEL_ICOM_IC705, "TX", "RX", "", "", 9600,
+            catTransport = Cat.TRANSPORT_USB, ptt = RadioPttSettings(RadioPttMethod.USB_SEPARATE, "KEY", activeHigh = false))
+        val plan = RadioLinkPlan.resolve(legacy)
+        assertTrue(plan.dualRequired)
+        assertEquals("TX", plan.tx?.address)
+        assertEquals("RX", plan.rx?.address)
+        assertEquals(plan.tx?.model, plan.rx?.model)
+        assertFalse(plan.ptt.activeHigh)
+        assertEquals("KEY", plan.ptt.usbAddress)
+        assertFalse(RadioLinkPlan.resolve(legacy.copy(txRadioAddress = "")).dualRequired)
+        val bus = legacy.copy(rxRadioAddress = "TX",
+            rxEndpoint = RadioRxEndpoint(Cat.MODEL_ICOM_IC9700, Cat.TRANSPORT_USB, 9600, 0xA2, Cat.TCP_PROTOCOL_RAW_CAT))
+        assertTrue(RadioLinkPlan.resolve(bus).sharedCiv)
+        assertFalse(RadioLinkPlan.resolve(bus.copy(civAddress = 0xA2)).sharedCiv)
+        assertFalse(RadioLinkPlan.resolve(bus.copy(baudRate = 4800)).sharedCiv)
+    }
+
     @Test fun enumerateEveryRouteAndExcludeUnsupportedReceiverRoles() {
         val rows = mutableListOf("model,transport,protocol,layout,ptt,readback,data,satellite,evidence")
         val seen = mutableSetOf<String>()
@@ -44,6 +62,9 @@ class RadioRouteMatrixTest {
                     }
                 }
             }
+        }
+        for (key in listOf(RadioPttMethod.CAT, RadioPttMethod.USB_SEPARATE, RadioPttMethod.VOX, RadioPttMethod.RECEIVE_ONLY)) {
+            rows += "${Cat.MODEL_ICOM_IC705},WLAN,ICOM_WLAN,SINGLE,$key,true,true,false,catalog"
         }
         assertEquals(RadioModelCatalog.supportedModels.toSet() + Cat.MODEL_SDR_RIGCTLD, seen)
         assertEquals(rows.size, rows.distinct().size)

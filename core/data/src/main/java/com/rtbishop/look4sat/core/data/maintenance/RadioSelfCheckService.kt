@@ -63,8 +63,11 @@ internal class RadioSelfCheckService(
                 result(CheckItem.CAT, CheckStatus.RUNNING)
                 try {
                     val probe = withTimeout(10_000) { radio.probe() }
-                    result(CheckItem.CAT, if (probe.connected && probe.frequencyHz != null) CheckStatus.PASSED else CheckStatus.ATTENTION,
-                        action = if (probe.connected) CheckAction.NONE else CheckAction.CONNECT)
+                    val dual = com.rtbishop.look4sat.core.domain.model.RadioLinkPlan.resolve(config).dualRequired
+                    val ready = probe.connected && probe.frequencyHz != null &&
+                        (!dual || radio.state.value.txConnected && radio.state.value.rxConnected && probe.txFrequencyHz != null)
+                    result(CheckItem.CAT, if (ready) CheckStatus.PASSED else CheckStatus.ATTENTION,
+                        action = if (ready) CheckAction.NONE else CheckAction.CONNECT)
                     result(CheckItem.FREQUENCY, if (probe.frequencyHz != null) CheckStatus.PASSED else CheckStatus.NOT_CHECKED,
                         listOfNotNull(probe.frequencyHz?.toString(), probe.mode).joinToString(" Hz "))
                     result(CheckItem.PTT, when {

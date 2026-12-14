@@ -37,6 +37,8 @@ data class RadioPanelState(
 )
 
 data class RadioControlSubState(
+    val missingRadio: com.rtbishop.look4sat.core.domain.model.MissingRadio? = null,
+    val canRetryRadio: Boolean = false,
     val catEnabled: Boolean = false,
     val catTransport: String = RadioControlSettings.TRANSPORT_BLUETOOTH,
     val isL4sModel: Boolean = false,

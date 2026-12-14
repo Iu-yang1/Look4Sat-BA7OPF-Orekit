@@ -37,6 +37,19 @@ data class DigitalRadioPanelState(
 )
 
 @Composable
+fun RadioRetryRow(missing: com.rtbishop.look4sat.core.domain.model.MissingRadio, enabled: Boolean, retry: () -> Unit) {
+    val missingTx = missing == com.rtbishop.look4sat.core.domain.model.MissingRadio.TX
+    val ready = stringResource(if (missingTx) R.string.ft4_rx_label else R.string.ft4_tx_label)
+    val failed = stringResource(if (missingTx) R.string.ft4_tx_label else R.string.ft4_rx_label)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("$ready · " + stringResource(R.string.ft4_connected), Modifier.weight(1f))
+        OutlinedButton(onClick = retry, enabled = enabled) {
+            Text(stringResource(R.string.amsat_retry) + " " + failed)
+        }
+    }
+}
+
+@Composable
 fun DigitalRadioStatus(
     state: DigitalRadioPanelState,
     disconnectRadios: () -> Unit,
@@ -96,6 +109,7 @@ fun DigitalRadioStatus(
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     RadioControlStatus(radio)
+                    radio.missingRadio?.let { RadioRetryRow(it, radio.canRetryRadio, connectRadios) }
                     radio.lastCommandError?.let {
                         Text(
                             stringResource(R.string.ft4_error_radio_command),
