@@ -203,6 +203,19 @@ class SatelliteRepo(
             }
         }
     }
+    // Pin both samples together, while retaining live ISS source selection between cycles.
+    override suspend fun radioPositions(sat: OrbitalObject, pos: GeoPos, now: Long, midpoint: Long?): Pair<OrbitalPos, OrbitalPos?> {
+        val owner = coroutineContext[Job]
+        return withContext(dispatcher) {
+            calculate(sat) {
+                val pinned = session(owner, liveTarget(sat))
+                synchronized(pinned) {
+                    pinned.position(pos, now) to midpoint?.let { pinned.position(pos, it) }
+                }
+            }
+        }
+    }
+
     override suspend fun getCoverage(sat: OrbitalObject, time: Long): List<GeoPos> {
         val owner = coroutineContext[Job]
         return withContext(dispatcher) {

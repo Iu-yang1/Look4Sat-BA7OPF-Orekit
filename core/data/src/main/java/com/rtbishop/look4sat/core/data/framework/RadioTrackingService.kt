@@ -855,7 +855,46 @@ class RadioTrackingService(
         return withContext(budget) { prepareTransmit(request) }
     }
 
-    private suspend fun prepareTransmit(request: TxRequest): TxLease = transmitMutex.withLock {
+    private data class RadioSample(
+        val position: com.rtbishop.look4sat.core.domain.predict.OrbitalPos,
+        val current: () -> Boolean
+    )
+
+    private suspend fun sampleForTransmit(time: Long): RadioSample {
+        val before = _state.value
+        val pass = checkNotNull(before.currentPass) { "No satellite pass is selected" }
+        val epoch = connectionEpoch.get()
+        val revision = tuningRevision.get()
+        val cancellation = manualEpoch.get()
+        val observer = settingsRepo.stationPosition.value
+        val start = clock.snapshot()
+        val position = satelliteRepo.getPosition(pass.orbitalObject, observer, time)
+        return RadioSample(position) {
+            val now = clock.snapshot()
+            val elapsed = (now.monotonicNanos - start.monotonicNanos) / 1_000_000L
+            val state = _state.value
+            elapsed >= 0 && kotlin.math.abs(now.utcMillis - start.utcMillis - elapsed) <= 250L &&
+                epoch == connectionEpoch.get() && revision == tuningRevision.get() &&
+                cancellation == manualEpoch.get() && settingsRepo.stationPosition.value == observer &&
+                state.currentPass == pass && state.selectedTransponder == before.selectedTransponder
+        }
+    }
+
+    private suspend fun prepareTransmit(request: TxRequest): TxLease {
+        val midpoint = Math.addExact(request.waveformStartUtcMillis, request.waveformDurationMillis / 2L)
+        val control = settingsRepo.radioControlSettings.value
+        val sample = if (request.mode == com.rtbishop.look4sat.core.domain.ft4.DigitalTransmitMode.DIAGNOSTIC ||
+            control.catTransport == RadioControlSettings.TRANSPORT_VOX || _state.value.currentPass == null) null
+            else sampleForTransmit(midpoint)
+        return transmitMutex.withLock {
+            check(control == settingsRepo.radioControlSettings.value && sample?.current?.invoke() != false) {
+                "Radio context changed during orbit calculation"
+            }
+            prepareTransmitLocked(request, midpoint, sample)
+        }
+    }
+
+    private suspend fun prepareTransmitLocked(request: TxRequest, midpoint: Long, sample: RadioSample?): TxLease {
         val catBudget = currentCoroutineContext()[Ft4CatBudget]
         check(catBudget == null || catBudget.remainingMillis() > 0) { "FT4 pre-tune window was missed" }
         val startedNanos = System.nanoTime()
@@ -869,11 +908,11 @@ class RadioTrackingService(
         check(settingsRepo.radioControlSettings.value.pttMethod != RadioPttMethod.RECEIVE_ONLY) { "PTT is disabled" }
         manualEpoch.incrementAndGet()
         if (request.mode == com.rtbishop.look4sat.core.domain.ft4.DigitalTransmitMode.DIAGNOSTIC) {
-            return@withLock beginDiagnosticTransmit(request)
+            return beginDiagnosticTransmit(request)
         }
         if (settingsRepo.radioControlSettings.value.catTransport == RadioControlSettings.TRANSPORT_VOX) {
             check(settingsRepo.radioControlSettings.value.pttMethod == RadioPttMethod.VOX) { "PTT is disabled" }
-            return@withLock beginVoxTransmit(request)
+            return beginVoxTransmit(request)
         }
         val control = settingsRepo.radioControlSettings.value
         val linePtt = control.pttMethod in setOf(RadioPttMethod.USB_CAT, RadioPttMethod.USB_SEPARATE)
@@ -889,7 +928,7 @@ class RadioTrackingService(
         val safetyGeneration = txController?.pttSafetyGeneration()
         transmitPreparing = true
         _state.update { it.copy(commandBusy=true, transmitPreparing=true) }
-        try {
+        return try {
             val current = _state.value
             val pass = checkNotNull(current.currentPass) { "No satellite pass is selected" }
             val transponder = checkNotNull(current.selectedTransponder) { "No transponder is selected" }
@@ -909,19 +948,13 @@ class RadioTrackingService(
             }
             check(pass.catNum == request.expectedSatelliteCatalogNumber) { "Satellite context changed" }
             check(transponder.uuid == request.expectedTransponderUuid) { "Transponder context changed" }
-            val midpoint = request.waveformStartUtcMillis + request.waveformDurationMillis / 2L
             var nominal = current.txBaseFrequencyHz ?: transponder.uplinkCenterFrequency()
             checkNotNull(nominal) { "The selected transponder has no uplink frequency" }
-            val position = satelliteRepo.getPosition(
-                pass.orbitalObject,
-                settingsRepo.stationPosition.value,
-                midpoint
-            )
+            val position = checkNotNull(sample).position
             if (request.automatic) validateOrbitPosition(position)
             val calculatorPair = calculatorTuning?.frequencies(transponder, position,
                 DopplerFrequencyCalculator.parseOffsetHz(settingsRepo.getSatelliteOffset(pass.catNum)))
             if (calculatorPair != null) nominal = calculatorPair.nominalTxHz
-            val requestedFrequency = calculatorPair?.txHz ?: position.getUplinkFreq(nominal)
             val controller = checkNotNull(txController) { "TX radio is not connected" }
             check(controller.isConnected) { "TX radio is not connected" }
             check(refreshCatTransmitState()) { "CAT transmit state is unknown or the radio is transmitting" }
@@ -939,7 +972,9 @@ class RadioTrackingService(
                 RadioTuning.evaluate(model, radio.quantizeTrackingFrequency(target), observed, true).confirmed
             val rxBase = current.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?:
                 TransponderMapper.mapUplinkToDownlink(nominal, transponder) ?: transponder.downlinkLow
-            val requestedRx = calculatorPair?.rxHz ?: rxBase?.let(position::getDownlinkFreq)
+            val targets = position.frequencyPlan.targets(nominal, rxBase, calculatorPair)
+            val requestedFrequency = checkNotNull(targets.txHz)
+            val requestedRx = targets.rxHz
             val nativePair = split && controller.supportsAtomicPair && requestedRx != null &&
                 (control.radioModel == RadioControlSettings.MODEL_ICOM_IC820 ||
                     control.radioModel == RadioControlSettings.MODEL_ICOM_IC910 ||
@@ -1181,14 +1216,15 @@ class RadioTrackingService(
             TransponderMapper.mapUplinkModeToDownlinkMode(it, transponder.isInverted)
         }
 
-    private suspend fun prepareRemotePair(controller: IRadioController) {
+    private suspend fun prepareRemotePair(controller: IRadioController, sample: RadioSample) {
         val current = _state.value
         check(current.isActive && current.trackingPhase == TrackingPhase.READY) { "Start satellite tracking first" }
         val pass = checkNotNull(current.currentPass)
         check(clock.nowMillis() < pass.losTime) { "Satellite pass reached LOS" }
         val transponder = checkNotNull(current.selectedTransponder)
         val base = checkNotNull(if(nativeBaseOverride!=null)nativeBaseOverride?.txHz else current.txBaseFrequencyHz ?: transponder.uplinkCenterFrequency()) { "No uplink frequency" }
-        val position = satelliteRepo.getPosition(pass.orbitalObject, settingsRepo.stationPosition.value, clock.nowMillis())
+        check(sample.current()) { "Radio context changed during orbit calculation" }
+        val position = sample.position
         val offset = if (DopplerFrequencyCalculator.isLinearTransponder(transponder)) {
             DopplerFrequencyCalculator.parseOffsetHz(settingsRepo.getSatelliteOffset(pass.catNum))
         } else 0L
@@ -1215,6 +1251,7 @@ class RadioTrackingService(
         val epoch = manualEpoch.incrementAndGet()
         manualJob = appScope.launch {
             try {
+                val sample = sampleForTransmit(clock.nowMillis())
                 transmitMutex.withLock {
                     check(manualEpoch.get() == epoch) { "PTT request cancelled" }
                     check(!hasTransmitClaim && _state.value.pttState == PttState.OFF) { "Another transmission is active" }
@@ -1224,7 +1261,7 @@ class RadioTrackingService(
                     val generation = controller.pttSafetyGeneration()
                     manualOwner = RadioTransmitOwner.VOICE
                     _state.update { it.copy(transmitOwner = manualOwner, pttState = PttState.ARMING, lastCommandError = null) }
-                    prepareRemotePair(controller)
+                    prepareRemotePair(controller, sample)
                     check(manualEpoch.get() == epoch && controller.pttOnIfGeneration(generation)) {
                         controller.remoteState?.value?.error ?: "PTT ON was not confirmed"
                     }
@@ -1257,6 +1294,7 @@ class RadioTrackingService(
                 val controller = checkNotNull(txController) { "Radio is not connected" }
                 val caps = checkNotNull(controller.remoteState?.value?.capabilities)
                 check(caps.cwText && wpm in caps.minimumWpm..caps.maximumWpm) { "CW speed outside firmware limits" }
+                val sample = sampleForTransmit(clock.nowMillis())
                 transmitMutex.withLock {
                     check(manualEpoch.get() == epoch && !hasTransmitClaim && _state.value.pttState == PttState.OFF) {
                         "Another transmission is active or request cancelled"
@@ -1266,7 +1304,7 @@ class RadioTrackingService(
                     claimed = true
                     _state.update { it.copy(transmitOwner = manualOwner, cwMessagePosition = 0,
                         cwMessageLength = normalized.length, lastCommandError = null) }
-                    prepareRemotePair(controller)
+                    prepareRemotePair(controller, sample)
                 }
                 var sent = 0
                 for (chunk in CwTransmitText.chunks(normalized, caps.maxCwText)) {
@@ -1399,10 +1437,17 @@ class RadioTrackingService(
             else -> txController?.isConnected == true && _state.value.pttState == PttState.ON
         }
 
-    override suspend fun confirmTransmitReady(lease: TxLease) = transmitMutex.withLock {
+    override suspend fun confirmTransmitReady(lease: TxLease) {
+        check(activeTxLease == lease) { "Transmit lease is stale" }
+        val sample = if (lease.automatic && !lease.usesVox)
+            runCatching { sampleForTransmit(maxOf(clock.nowMillis(), lease.waveformStartUtcMillis)) } else null
+        transmitMutex.withLock { confirmTransmitLocked(lease, sample) }
+    }
+
+    private suspend fun confirmTransmitLocked(lease: TxLease, sample: Result<RadioSample>?) {
         if (lease.usesVox) {
             check(activeTxLease == lease) { "Transmit lease is stale" }
-            return@withLock
+            return
         }
         val startedNanos = System.nanoTime()
         check(activeTxLease == lease) { "Transmit lease is stale" }
@@ -1413,10 +1458,12 @@ class RadioTrackingService(
             }
             check(pendingControls.get() == 0 && (lease.diagnostic || _state.value.isActive &&
                 _state.value.trackingPhase == TrackingPhase.READY)) { "Radio tracking context changed" }
-            if (lease.automatic) validateAutomaticLease(lease)
+            val orbit = sample?.getOrThrow()
+            if (lease.automatic) validateAutomaticLease(lease, checkNotNull(orbit))
             val controller = checkNotNull(txController) { "TX radio is not connected" }
             val isOnTime = {
-                lease.keyingDeadlineNanos?.let { clock.snapshot().monotonicNanos < it } ?: true
+                activeTxLease == lease && orbit?.current?.invoke() != false &&
+                    (lease.keyingDeadlineNanos?.let { clock.snapshot().monotonicNanos < it } ?: true)
             }
             check(isOnTime()) { "FT4 keying deadline was missed" }
             val confirmed = withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) {
@@ -1525,7 +1572,10 @@ class RadioTrackingService(
 
     private suspend fun sendUrgentPttOff(): Boolean {
         // Reach the actor's urgent lane before waiting for a possibly suspended tracking cycle.
-        return withContext(NonCancellable) {
+        val issued = System.nanoTime()
+        val line = activeTxLease?.usbPtt == true
+        diagnose("transmit/stop-request", "monotonicNs=$issued usbLine=$line")
+        val accepted = withContext(NonCancellable) {
             if (activeTxLease?.usbPtt == true) {
                 return@withContext withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) {
                     releaseUsbLine()
@@ -1536,6 +1586,10 @@ class RadioTrackingService(
                 withTimeoutOrNull(PTT_COMMAND_TIMEOUT_MILLIS) { controller.pttOff() } == true
             } else activeTxLease == null
         }
+        val completed = System.nanoTime()
+        diagnose("transmit/stop-result", "monotonicNs=$completed elapsedUs=${(completed-issued)/1000} " +
+            "accepted=$accepted usbLine=$line rfStop=unmeasured")
+        return accepted
     }
 
     private fun validateAutomaticWindow(request: TxRequest, pass: OrbitalPass) {
@@ -1546,7 +1600,7 @@ class RadioTrackingService(
         }
     }
 
-    private suspend fun validateAutomaticLease(lease: TxLease) {
+    private fun validateAutomaticLease(lease: TxLease, sample: RadioSample) {
         val current = _state.value
         check(current.isActive && current.trackingPhase == TrackingPhase.READY) {
             "Satellite tracking is not ready"
@@ -1571,12 +1625,8 @@ class RadioTrackingService(
         check(now <= lease.waveformStartUtcMillis + MAX_AUTOMATIC_START_LATENESS_MILLIS) {
             "Automatic FT4 transmit slot was missed"
         }
-        val position = satelliteRepo.getPosition(
-            pass.orbitalObject,
-            settingsRepo.stationPosition.value,
-            maxOf(now, lease.waveformStartUtcMillis)
-        )
-        validateOrbitPosition(position)
+        check(sample.current()) { "Radio context changed during orbit calculation" }
+        validateOrbitPosition(sample.position)
     }
 
     private fun validateOrbitPosition(position: com.rtbishop.look4sat.core.domain.predict.OrbitalPos) {
@@ -1718,6 +1768,7 @@ class RadioTrackingService(
                 txFrequencyHz = null,
                 rxFrequencyHz = null,
                 nominalRxFrequencyHz=nativeBaseOverride?.rxHz,nominalTxFrequencyHz=initialTx,referenceDirty=false,
+                txTuning = null, rxTuning = null,
                 calculatorLinked=calculatorTuning!=null,
                 lastCommandError = null
             )
@@ -2036,12 +2087,13 @@ class RadioTrackingService(
                 val transponder = sampled.selectedTransponder ?: break
                 val station = settingsRepo.stationPosition.value
                 val sample = clock.snapshot()
-                val position = if (sample.utcMillis < pass.losTime)
-                    satelliteRepo.getPosition(pass.orbitalObject, station, sample.utcMillis) else null
-                val midpointPosition = if (position != null && window != null && budget != null &&
+                val midpointTime = if (window != null && budget != null &&
                     budget.remainingMillis() >= 450L && lastFt4Slot != window.nextSlotUtcMillis &&
-                    window != ft4Coordination.reservedWindow)
-                    satelliteRepo.getPosition(pass.orbitalObject, station, window.midpointUtcMillis) else null
+                    window != ft4Coordination.reservedWindow) window.midpointUtcMillis else null
+                val samples = if (sample.utcMillis < pass.losTime)
+                    satelliteRepo.radioPositions(pass.orbitalObject, station, sample.utcMillis, midpointTime) else null
+                val position = samples?.first
+                val midpointPosition = samples?.second
                 val guard = RadioTargetGuard {
                     val time = clock.snapshot()
                     val elapsed = (time.monotonicNanos - sample.monotonicNanos) / 1_000_000L
@@ -2213,8 +2265,7 @@ class RadioTrackingService(
                     val tunePosition = if (mayTune && !frozen) midpointPosition ?: position else position
                     val tuneCalculated = if (tunePosition === position) calculated
                         else calculatorTuning?.frequencies(transponder, tunePosition, offset)
-                    val desiredTx = tuneCalculated?.txHz ?: base?.let(tunePosition::getUplinkFreq)
-                    val desiredRx = tuneCalculated?.rxHz ?: nominalRx?.let(tunePosition::getDownlinkFreq)
+                    val (desiredTx, desiredRx) = tunePosition.frequencyPlan.targets(base, nominalRx, tuneCalculated)
                     // The FT4 lease preloads the slot-midpoint frequency. Hold both CAT legs
                     // until the waveform ends so no synthesizer step occurs under modulation.
                     if (mayTune && (budget != null || !ft4Coordination.active) &&

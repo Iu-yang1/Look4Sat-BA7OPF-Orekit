@@ -81,6 +81,8 @@ interface ISatelliteRepo {
 
     /** Get the current position of a single satellite. */
     suspend fun getPosition(sat: OrbitalObject, pos: GeoPos, time: Long): OrbitalPos
+    suspend fun radioPositions(sat: OrbitalObject, pos: GeoPos, now: Long, midpoint: Long?): Pair<OrbitalPos, OrbitalPos?> =
+        getPosition(sat, pos, now) to midpoint?.let { getPosition(sat, pos, it) }
     suspend fun getCoverage(sat: OrbitalObject, time: Long): List<GeoPos> = emptyList()
 
     /** Get the ground track for a satellite over a time range. */

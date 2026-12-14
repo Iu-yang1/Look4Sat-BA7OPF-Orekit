@@ -67,6 +67,28 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RadioTrackingServiceTest {
+    @Test fun stopDuringOrbitCalculationDoesNotWaitOrAuthorizeTheOldRequest() = runTest {
+        val tx = FakeRadioController()
+        val fixture = Fixture(backgroundScope, tx, FakeRadioController())
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        fixture.satelliteRepo.beforePosition = { started.complete(Unit); finish.await() }
+        val preparation = async { runCatching { fixture.service.beginTransmit(fixture.request(777L)) } }
+        runCurrent()
+        assertTrue(started.isCompleted)
+        val stop = async { fixture.service.emergencyPttOff() }
+        runCurrent()
+        assertTrue(stop.isCompleted)
+        finish.complete(Unit)
+        assertTrue(preparation.await().isFailure)
+        assertNull(fixture.service.state.value.txLeaseId)
+        assertFalse("ptt:on" in tx.operations)
+        fixture.close()
+    }
+
     @Test fun ft817AutomaticTransmitInitializesSplitAndModesBeforeKeyingAndRestoresDataMode() = kotlinx.coroutines.runBlocking {
         for (rxA in listOf(true, false)) {
             val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -2583,6 +2605,7 @@ private class FakeRadioController(
 
 private class FakeSatelliteRepo(private val position: OrbitalPos) : ISatelliteRepo {
     var positionAt: ((Long) -> OrbitalPos)? = null
+    var beforePosition: (suspend () -> Unit)? = null
     val requestedTimes = mutableListOf<Long>()
     override val satellites = MutableStateFlow<List<OrbitalObject>>(emptyList())
     override val passes = MutableStateFlow<List<OrbitalPass>>(emptyList())
@@ -2609,6 +2632,7 @@ private class FakeSatelliteRepo(private val position: OrbitalPos) : ISatelliteRe
 
     override suspend fun getPosition(sat: OrbitalObject, pos: GeoPos, time: Long): OrbitalPos {
         requestedTimes += time
+        beforePosition?.invoke()
         return (positionAt?.invoke(time) ?: position).copy(time = time)
     }
     override suspend fun getTrack(sat: OrbitalObject, pos: GeoPos, start: Long, end: Long) = emptyList<OrbitalPos>()

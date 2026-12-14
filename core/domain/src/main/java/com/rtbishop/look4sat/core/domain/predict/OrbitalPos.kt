@@ -17,6 +17,8 @@
  */
 package com.rtbishop.look4sat.core.domain.predict
 
+import com.rtbishop.look4sat.core.domain.utility.RadioFrequencyPlan
+
 data class OrbitalPos(
     var azimuth: Double = 0.0,
     var elevation: Double = 0.0,
@@ -42,13 +44,9 @@ data class OrbitalPos(
     val orbitValidUntilMillis: Long? = null
 ) {
 
-    fun getDownlinkFreq(freq: Long): Long {
-        return (freq.toDouble() * (SPEED_OF_LIGHT - distanceRate * 1000.0) / SPEED_OF_LIGHT).toLong()
-    }
-
-    fun getUplinkFreq(freq: Long): Long {
-        return (freq.toDouble() * (SPEED_OF_LIGHT + distanceRate * 1000.0) / SPEED_OF_LIGHT).toLong()
-    }
+    val frequencyPlan get() = RadioFrequencyPlan(distanceRate)
+    fun getDownlinkFreq(freq: Long): Long = frequencyPlan.downlink(freq)
+    fun getUplinkFreq(freq: Long): Long = frequencyPlan.uplink(freq)
 
     fun getOrbitalVelocity(): Double {
         return velocityKmPerSecond
