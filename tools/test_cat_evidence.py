@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check_cat_evidence import report
+from check_cat_evidence import driver_limits, report
 
 
 class CatEvidenceTest(unittest.TestCase):
@@ -64,6 +64,16 @@ class CatEvidenceTest(unittest.TestCase):
         self.junit.with_name("TEST-duplicate.xml").write_bytes(self.junit.read_bytes())
         with self.assertRaisesRegex(ValueError, "Duplicate test suite"):
             report(self.root)
+
+    def test_external_backend_and_receiver_do_not_inherit_native_tx_capabilities(self):
+        row = dict(model="Icom IC-821H", transport="USB", layout="SINGLE")
+        self.assertEqual("panel_preset", driver_limits(row)["layoutControl"])
+        self.assertEqual("unsupported", driver_limits(row)["txCtcss"])
+        row.update(transport="TCP", protocol="HAMLIB_RIGCTLD", layout="DUAL_RX")
+        self.assertEqual("backend_if_writable", driver_limits(row)["mode"])
+        self.assertEqual("not_tx", driver_limits(row)["txCtcss"])
+        row.update(transport="VOX")
+        self.assertEqual("no_cat", driver_limits(row)["mode"])
 
     def test_repeated_timing_does_not_cover_missing_route(self):
         timing = self.root / "core/data/build/reports/cat/stop-timing.csv"

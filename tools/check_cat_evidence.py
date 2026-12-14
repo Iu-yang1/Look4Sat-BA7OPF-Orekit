@@ -96,12 +96,48 @@ def collect(root):
     return suites, summary
 
 
+def driver_limits(row):
+    """Static driver boundaries, independent of whether a simulator exercised a route."""
+    model = row["model"]
+    if row["transport"] == "VOX":
+        return dict(mode="no_cat", txCtcss="no_cat", layoutControl="no_cat")
+    receiver = row.get("layout") == "DUAL_RX"
+    if row.get("protocol") == "HAMLIB_RIGCTLD":
+        return dict(
+            mode="backend_if_writable" if receiver else "backend",
+            txCtcss="not_tx" if receiver else "backend",
+            layoutControl="backend",
+        )
+    tone = "driver"
+    if model.startswith(("Kenwood ", "FlexRadio ", "Icom IC-706")) or model in {
+        "Icom IC-820",
+        "Icom IC-821H",
+    }:
+        tone = "unsupported"
+    elif model.startswith("Icom "):
+        tone = "ack_only"
+    layout = "standalone"
+    if row.get("layout") in {"SINGLE", "PRESET"}:
+        layout = "driver"
+        if row["layout"] == "PRESET" or model in {"Icom IC-821H", "Kenwood TS-790A/E"}:
+            layout = "panel_preset"
+        elif model == "FlexRadio SmartSDR":
+            layout = "existing_slices"
+    return dict(
+        mode="driver_if_writable" if receiver else "driver",
+        txCtcss="not_tx" if receiver else tone,
+        layoutControl=layout,
+    )
+
+
 def catalog_evidence(root, suites):
     matrix = root / "core/domain/build/reports/cat/routes.csv"
     with matrix.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     if not rows or len(rows) != len({tuple(row.items()) for row in rows}):
         raise ValueError("Missing or duplicate route rows")
+    for row in rows:
+        row["driverLimits"] = driver_limits(row)
     models = []
     for model in dict.fromkeys(row["model"] for row in rows):
         references = []
