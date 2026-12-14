@@ -1,0 +1,8 @@
+<resources>
+    <string name="cat_unknown_tx">发射状态未知，请先检查电台</string>
+    <string name="cat_retry_idle">停止跟踪后可重试未连接的电台</string>
+    <string name="cat_wait_window">等待 FT4 调频窗口</string>
+    <string name="cat_link_failed">连接失败，请检查设备和 CAT 设置</string>
+    <string name="cat_check_tuning">频率回读不符，请检查 VFO 和跟踪设置</string>
+    <string name="cat_retry_role">重试 %1$s</string>
+</resources>

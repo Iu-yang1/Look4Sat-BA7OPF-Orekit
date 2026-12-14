@@ -1,0 +1,8 @@
+<resources>
+    <string name="cat_unknown_tx">TX durumu bilinmiyor. Telsizi kontrol edin.</string>
+    <string name="cat_retry_idle">Yeniden denemek için takibi durdurun.</string>
+    <string name="cat_wait_window">FT4 ayar aralığı bekleniyor</string>
+    <string name="cat_link_failed">Bağlantı başarısız. Cihazı ve CAT ayarlarını kontrol edin.</string>
+    <string name="cat_check_tuning">Frekans uyuşmuyor. VFO ve takibi kontrol edin.</string>
+    <string name="cat_retry_role">%1$s için tekrar dene</string>
+</resources>

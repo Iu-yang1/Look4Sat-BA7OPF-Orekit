@@ -1,0 +1,8 @@
+<resources>
+    <string name="cat_unknown_tx">Estado de TX desconocido. Comprueba la radio.</string>
+    <string name="cat_retry_idle">Detén el seguimiento para reintentar la conexión.</string>
+    <string name="cat_wait_window">Esperando la ventana de ajuste FT4</string>
+    <string name="cat_link_failed">Error de conexión. Revisa el dispositivo y CAT.</string>
+    <string name="cat_check_tuning">Frecuencia incorrecta. Revisa el VFO y el seguimiento.</string>
+    <string name="cat_retry_role">Reintentar %1$s</string>
+</resources>

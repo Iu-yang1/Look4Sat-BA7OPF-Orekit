@@ -373,6 +373,7 @@ class RadarViewModel(
                         radioControl = state.radioControl.copy(
                             missingRadio = svc.missingRadio,
                             canRetryRadio = svc.canRetryRadio,
+                            radioNotice = svc.notice,
                             txPanel = RadioPanelState(
                                 label = "TX (Uplink)",
                                 isConnected = svc.txConnected,

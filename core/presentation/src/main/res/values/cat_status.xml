@@ -1,0 +1,8 @@
+<resources>
+    <string name="cat_unknown_tx">TX status unknown. Check the radio before retrying.</string>
+    <string name="cat_retry_idle">Stop tracking to retry the missing radio.</string>
+    <string name="cat_wait_window">Waiting for the FT4 tuning window</string>
+    <string name="cat_link_failed">Connection failed. Check the device and CAT settings.</string>
+    <string name="cat_check_tuning">Frequency mismatch. Check the VFO and tracking settings.</string>
+    <string name="cat_retry_role">Retry %1$s</string>
+</resources>

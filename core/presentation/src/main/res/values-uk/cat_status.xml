@@ -1,0 +1,8 @@
+<resources>
+    <string name="cat_unknown_tx">Стан передачі невідомий. Перевірте радіостанцію.</string>
+    <string name="cat_retry_idle">Для повтору зупиніть стеження.</string>
+    <string name="cat_wait_window">Очікування вікна налаштування FT4</string>
+    <string name="cat_link_failed">Немає зв’язку. Перевірте пристрій і налаштування CAT.</string>
+    <string name="cat_check_tuning">Частота не збігається. Перевірте VFO та стеження.</string>
+    <string name="cat_retry_role">Повторити %1$s</string>
+</resources>

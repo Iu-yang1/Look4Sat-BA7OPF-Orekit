@@ -23,6 +23,7 @@ import com.rtbishop.look4sat.core.domain.predict.OrbitalPos
 import com.rtbishop.look4sat.core.domain.predict.OrbitalPass
 import com.rtbishop.look4sat.core.domain.repository.PttState
 import com.rtbishop.look4sat.core.domain.repository.RadioTrackingState
+import com.rtbishop.look4sat.core.domain.repository.RadioNotice
 import com.rtbishop.look4sat.core.domain.repository.TrackingPhase
 
 @Immutable
@@ -37,6 +38,21 @@ data class DigitalRadioPanelState(
 )
 
 @Composable
+fun RadioNoticeText(notice: RadioNotice?) {
+    val label = when (notice) {
+        null -> return
+        RadioNotice.TX_UNKNOWN -> R.string.cat_unknown_tx
+        RadioNotice.STOP_TO_RETRY -> R.string.cat_retry_idle
+        RadioNotice.WAIT_WINDOW -> R.string.cat_wait_window
+        RadioNotice.CHECK_CONNECTION -> R.string.cat_link_failed
+        RadioNotice.CHECK_TUNING -> R.string.cat_check_tuning
+    }
+    Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
+        color = if (notice == RadioNotice.WAIT_WINDOW || notice == RadioNotice.STOP_TO_RETRY)
+            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+}
+
+@Composable
 fun RadioRetryRow(missing: com.rtbishop.look4sat.core.domain.model.MissingRadio, enabled: Boolean, retry: () -> Unit) {
     val missingTx = missing == com.rtbishop.look4sat.core.domain.model.MissingRadio.TX
     val ready = stringResource(if (missingTx) R.string.ft4_rx_label else R.string.ft4_tx_label)
@@ -44,7 +60,7 @@ fun RadioRetryRow(missing: com.rtbishop.look4sat.core.domain.model.MissingRadio,
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("$ready · " + stringResource(R.string.ft4_connected), Modifier.weight(1f))
         OutlinedButton(onClick = retry, enabled = enabled) {
-            Text(stringResource(R.string.amsat_retry) + " " + failed)
+            Text(stringResource(R.string.cat_retry_role, failed))
         }
     }
 }
@@ -110,7 +126,7 @@ fun DigitalRadioStatus(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     RadioControlStatus(radio)
                     radio.missingRadio?.let { RadioRetryRow(it, radio.canRetryRadio, connectRadios) }
-                    radio.lastCommandError?.let {
+                    if (radio.notice == null) radio.lastCommandError?.let {
                         Text(
                             stringResource(R.string.ft4_error_radio_command),
                             color = MaterialTheme.colorScheme.error,
@@ -242,6 +258,7 @@ private fun RadioControlStatus(radio: RadioTrackingState) {
         }
         RadioConnectionRow(stringResource(R.string.ft4_tx_label), radio.txMode ?: notSet, radio.txConnected)
         RadioConnectionRow(stringResource(R.string.ft4_rx_label), radio.rxMode ?: notSet, radio.rxConnected)
+        RadioNoticeText(radio.notice)
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,

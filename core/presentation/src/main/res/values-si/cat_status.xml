@@ -1,0 +1,8 @@
+<resources>
+    <string name="cat_unknown_tx">TX තත්ත්වය නොදනී. රේඩියෝව පරීක්ෂා කරන්න.</string>
+    <string name="cat_retry_idle">නැවත උත්සාහ කිරීමට ලුහුබැඳීම නවත්වන්න.</string>
+    <string name="cat_wait_window">FT4 සංඛ්‍යාත සැකසුම් කාලය එනතුරු රැඳී සිටී</string>
+    <string name="cat_link_failed">සම්බන්ධය අසාර්ථකයි. උපාංගය සහ CAT සැකසුම් බලන්න.</string>
+    <string name="cat_check_tuning">සංඛ්‍යාතය නොගැළපේ. VFO සහ ලුහුබැඳීම පරීක්ෂා කරන්න.</string>
+    <string name="cat_retry_role">%1$s නැවත උත්සාහ කරන්න</string>
+</resources>
