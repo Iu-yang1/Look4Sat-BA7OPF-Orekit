@@ -36,6 +36,8 @@ internal class KenwoodController(
     private var bandBMode: String? = null
     private var transverterOffset: Long? = null
     private var subtractIf = false
+    private var originalSatelliteControls: String? = null
+    private var ownedSatelliteControls: String? = null
     override val isConnected get() = ready && transport.isConnected
 
     override suspend fun connect(): Boolean {
@@ -59,13 +61,25 @@ internal class KenwoodController(
 
     override suspend fun disconnect() {
         try {
-            if (isConnected && satellite && model == KenwoodModel.TS_2000) link.write("SA0")
+            if (isConnected && model == KenwoodModel.TS_2000) {
+                val original = originalSatelliteControls
+                val owned = ownedSatelliteControls
+                if (original != null && owned != null && original != owned &&
+                    readSatelliteControls() == owned) {
+                    val restored = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                        link.write("SA$original") && readSatelliteControls() == original
+                    } == true
+                    if (!restored) android.util.Log.w("KenwoodController", "SAT restoration was not confirmed")
+                }
+            }
         } finally {
             ready = false
             satellite = false
             rxSelected = true
             transverterOffset = null
             bandBMode = null
+            originalSatelliteControls = null
+            ownedSatelliteControls = null
             transport.disconnect()
         }
     }
@@ -81,7 +95,9 @@ internal class KenwoodController(
             }
             KenwoodModel.TS_2000 -> {
                 val before = readSatelliteControls() ?: return false
+                if (originalSatelliteControls == null) originalSatelliteControls = before
                 val expected = if (enabled) satelliteControls(before, true) else "0" + before.drop(1)
+                ownedSatelliteControls = expected
                 if (!link.write(if (enabled) "SA$expected" else "SA0")) return false
                 if (readSatelliteControls() != expected) return false
                 satellite = enabled
@@ -100,6 +116,7 @@ internal class KenwoodController(
                 val before = readSatelliteControls() ?: return false
                 if (before[0] != '1') return false
                 val expected = satelliteControls(before, vfoA)
+                ownedSatelliteControls = expected
                 link.write("SA$expected") && readSatelliteControls() == expected
             } else verify("FR0", "FR")
             KenwoodModel.TS_990, KenwoodModel.TS_890 -> verify("CB0", "CB") && verify("TB0", "TB")
@@ -187,8 +204,14 @@ internal class KenwoodController(
 
     override fun quantizeTrackingFrequency(frequencyHz: Long): Long {
         if (!model.handheld) return frequencyHz
-        val step = if (bandBMode in setOf("USB", "LSB", "CW", "AM")) 20L else 5_000L
+        val step = trackingResolutionHz
         return ((frequencyHz + step / 2) / step) * step
+    }
+
+    override val trackingResolutionHz get() = when {
+        !model.handheld -> 1L
+        bandBMode in setOf("USB", "LSB", "CW", "AM") -> 20L
+        else -> 5_000L
     }
 
     override suspend fun setMode(mode: String): Boolean {

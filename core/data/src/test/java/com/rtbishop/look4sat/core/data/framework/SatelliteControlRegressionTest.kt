@@ -160,6 +160,22 @@ class SatelliteControlRegressionTest {
         assertTrue(radio.setSplitMode(false))
         assertEquals("0711000", wire.controls)
         radio.disconnect()
+        assertEquals("0710000", wire.controls)
+    }
+
+    @Test fun ts2000RestoresOwnedLayoutAndPreservesOperatorChanges() = runBlocking {
+        for (initial in listOf("0710000", "1700101")) {
+            for (operatorChange in listOf(false, true)) {
+                val wire = SatelliteTextWire().apply { controls = initial }
+                val radio = KenwoodController(wire, KenwoodModel.TS_2000, true)
+                assertTrue(radio.connect())
+                assertTrue(radio.setSplitMode(true))
+                assertTrue(radio.setVfo(false))
+                if (operatorChange) wire.controls = "0910000"
+                radio.disconnect()
+                assertEquals(if (operatorChange) "0910000" else initial, wire.controls)
+            }
+        }
     }
 }
 

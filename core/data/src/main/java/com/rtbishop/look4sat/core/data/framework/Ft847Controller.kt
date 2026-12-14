@@ -17,6 +17,7 @@ internal class Ft847Controller(
     override val isConnected get() = identified && transport.isConnected
     override val supportsPttReadback get() = true
     override fun quantizeTrackingFrequency(frequencyHz: Long) = ((frequencyHz + 5L) / 10L) * 10L
+    override val trackingResolutionHz get() = 10L
 
     override suspend fun connect(): Boolean {
         var ready = false

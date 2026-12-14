@@ -15,6 +15,49 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RadioCommandActorTest {
+    @Test fun measureStopAtTransactionBoundaryWithIndependentAndSharedPtt() = runTest {
+        val trace = mutableListOf("clock,ptt,replyDelayMs,write,ack,stopRequested,readback,restored,offCommand,offReply,rfStop")
+        for (shared in listOf(true, false)) {
+            val epoch = java.util.concurrent.atomic.AtomicLong()
+            fun queue() = RadioCommandActor(backgroundScope, nanoTime = { testScheduler.currentTime * 1_000_000L },
+                pttGeneration = epoch) { _, _ -> }
+            val cat = queue()
+            val key = if (shared) cat else queue()
+            for (reply in listOf(5L, 25L, 80L, 150L, 350L)) {
+                val start = testScheduler.currentTime
+                fun elapsed() = testScheduler.currentTime - start
+                val ack = CompletableDeferred<Long>()
+                val transaction = async {
+                    cat.execute {
+                        val write = elapsed()
+                        kotlinx.coroutines.delay(5)
+                        ack.complete(elapsed())
+                        kotlinx.coroutines.delay(reply)
+                        val read = elapsed()
+                        kotlinx.coroutines.delay(12)
+                        Triple(write, read, elapsed())
+                    }
+                }
+                val accepted = ack.await()
+                val request = elapsed()
+                val off = key.executePttOff {
+                    val command = elapsed()
+                    kotlinx.coroutines.delay(7)
+                    command to elapsed()
+                }
+                val (write, read, restored) = transaction.await()
+                assertEquals(if (shared) restored else request, off.first)
+                assertEquals(if (shared) reply + 19 else 7L, off.second - request)
+                trace += listOf("virtual_ms", if (shared) "shared" else "independent", reply, write,
+                    accepted, request, read, restored, off.first, off.second, "unmeasured").joinToString(",")
+            }
+        }
+        java.io.File("build/reports/cat/stop-timing.csv").apply {
+            checkNotNull(parentFile).mkdirs()
+            writeText(trace.joinToString("\n", postfix = "\n"))
+        }
+    }
+
     @Test fun independentStopBypassesBusyCatAndInvalidatesQueuedKeying() = runTest {
         val generation = java.util.concurrent.atomic.AtomicLong()
         val cat = RadioCommandActor(backgroundScope, pttGeneration = generation) { _, _ -> }

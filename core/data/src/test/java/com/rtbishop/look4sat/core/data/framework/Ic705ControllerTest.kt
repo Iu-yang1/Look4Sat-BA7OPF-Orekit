@@ -20,6 +20,54 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Ic705ControllerTest {
+    @Test fun ic821PresetUsesMainTxSubRxWithoutClaimingHardwareSatActivation() = runTest {
+        val wire = ScriptedCivTransport(civAddress = 0x4C, trackFrequencyWrites = true)
+        val radio = Ic705Controller(null, "simulation", 0x4C, wire, IcomCivVariant.IC821)
+        assertTrue(radio.connect())
+        wire.payloads.clear()
+        assertTrue(radio.setSplitMode(true))
+        assertTrue(wire.payloads.isEmpty())
+        assertFalse(radio.setSplitMode(false))
+        assertTrue(radio.setWorkingFrequency(435_100_200))
+        assertEquals(435_100_200L, radio.readWorkingFrequency())
+        assertTrue(radio.setTxVfoFrequency(145_900_100))
+        assertEquals(145_900_100L, radio.readTxVfoFrequency())
+        assertTrue(radio.setSplitModes("USB", "LSB"))
+        assertEquals("USB", radio.readFrequencyAndMode()?.second)
+        assertFalse(wire.payloads.any { it.startsWith("16:5A") || it.startsWith("1A:07") })
+        assertFalse(radio.pttOn())
+        radio.disconnect()
+    }
+
+    @Test fun catalogSingleLegModelsUseTheirOwnAddressAndVerifiedMode() = runTest {
+        val models = listOf(
+            com.rtbishop.look4sat.core.domain.model.RadioControlSettings.MODEL_ICOM_IC7300,
+            com.rtbishop.look4sat.core.domain.model.RadioControlSettings.MODEL_ICOM_IC905,
+            com.rtbishop.look4sat.core.domain.model.RadioControlSettings.MODEL_ICOM_IC7100,
+            com.rtbishop.look4sat.core.domain.model.RadioControlSettings.MODEL_ICOM_IC706,
+            com.rtbishop.look4sat.core.domain.model.RadioControlSettings.MODEL_ICOM_IC706MKII,
+            com.rtbishop.look4sat.core.domain.model.RadioControlSettings.MODEL_ICOM_IC706MKIIG
+        )
+        for (model in models) {
+            val profile = radioProfile(model)
+            val address = checkNotNull(profile.civAddress)
+            val wire = ScriptedCivTransport(civAddress = address.toInt() and 255, trackFrequencyWrites = true)
+            val radio = Ic705Controller(null, "simulation", address, wire, checkNotNull(profile.icomVariant))
+            assertTrue(model, radio.connect())
+            assertTrue(model, radio.setWorkingFrequency(145_910_000))
+            assertEquals(model, 145_910_000L, radio.readWorkingFrequency())
+            assertTrue(model, radio.setMode("USB"))
+            assertEquals(model, "USB", radio.readFrequencyAndMode()?.second)
+            assertFalse(model, radio.setTxVfoFrequency(435_100_000))
+            assertNull(model, radio.readTxVfoFrequency())
+            assertFalse(model, wire.payloads.any { it.startsWith("25:") })
+            assertEquals(model, profile.capabilities.ptt, radio.pttOn())
+            assertEquals(model, profile.capabilities.ptt, radio.pttOff())
+            radio.disconnect()
+            assertFalse(model, wire.isConnected)
+        }
+    }
+
     @Test fun ic820ReceiveOnlyUpdateRejectsSatelliteCouplingInsteadOfRepairingTx() = runTest {
         val link = ScriptedCivTransport(civAddress = 0x42, trackFrequencyWrites = true,
             ic820BandAccess = true, rejectDirectSubAccess = true,
@@ -321,6 +369,18 @@ class Ic705ControllerTest {
         assertEquals(listOf("0F", "0F:01", "0F"), transport.payloads)
         radio.disconnect()
         assertFalse(transport.splitMode)
+    }
+
+    @Test fun ic705PreKeyChecksBothSidebandsWithoutChangingModes() = runTest {
+        val wire = ScriptedCivTransport()
+        val radio = Ic705Controller(null, "USB", transport = wire)
+        assertTrue(radio.connect())
+        assertTrue(radio.setSplitModes("USB", "LSB"))
+        wire.payloads.clear()
+        assertTrue(radio.prepareSplitModes("USB", "LSB"))
+        assertFalse(radio.prepareSplitModes("USB", "USB"))
+        assertTrue(wire.payloads.all { it == "26:00" || it == "26:01" })
+        radio.disconnect()
     }
 
     @Test fun ic705DisconnectLeavesPreexistingOrOperatorSplitUntouched() = runTest {

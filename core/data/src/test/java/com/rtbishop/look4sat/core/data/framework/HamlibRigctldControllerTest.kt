@@ -28,6 +28,18 @@ class HamlibRigctldControllerTest {
         radio.disconnect()
     }
 
+    @Test fun backendProbeConsumesExtendedResponseAndKeepsUnsupportedIdentityUnknown() = runTest {
+        for ((reply, known) in listOf("get_info:\nInfo: demo\nversion 2\nRPRT 0\n" to true,
+            "RPRT -11\n" to false)) {
+            val link = FakeRigctldTransport(faults = mutableMapOf("+\\get_info" to reply))
+            val radio = HamlibRigctldController("localhost:4532", link)
+            assertTrue(radio.connect())
+            assertEquals(known, radio.backendInfoAvailable)
+            assertEquals(145_900_000L to "USB", radio.readFrequencyAndMode())
+            radio.disconnect()
+        }
+    }
+
     @Test fun cancelledPartialResponseClosesStreamBeforeNextCommand() = runTest {
         val base = FakeRigctldTransport()
         val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -139,6 +151,10 @@ class HamlibRigctldControllerTest {
         assertTrue(controller.setVfo(false))
         assertTrue(controller.setSplitModes("USB", "LSB"))
         val rxModeCommand = transport.commands.indexOf("\\set_mode USB 0")
+        val checkpoint = transport.commands.size
+        assertTrue(controller.prepareSplitModes("USB", "LSB"))
+        assertFalse(controller.prepareSplitModes("USB", "USB"))
+        assertTrue(transport.commands.drop(checkpoint).all { it.startsWith("\\get_") })
         assertEquals("\\set_vfo VFOA", transport.commands[rxModeCommand - 2])
         assertEquals("\\get_vfo", transport.commands[rxModeCommand - 1])
         assertTrue(controller.setTxVfoFrequency(435_100_000L))

@@ -32,6 +32,8 @@ class HamlibRigctldController(
 ) : IRadioController {
 
     private val ioMutex = Mutex()
+    internal var backendInfoAvailable = false
+        private set
     private var originalVfo: String? = null
     private var selectedVfo: String? = null
     private var originalSplit: Boolean? = null
@@ -54,10 +56,17 @@ class HamlibRigctldController(
         if (isConnected) return@withContext true
         if (endpoint.isBlank()) return@withContext false
         clearLayout()
+        backendInfoAvailable = false
         try {
             isConnected = transport.connect()
             val ready = isConnected && ioMutex.withLock {
-                readFrequencyLocked() != null && readModeLocked() != null
+                if (readFrequencyLocked() == null || readModeLocked() == null) return@withLock false
+                // Extended replies can span multiple lines. Never treat free-form text as proof of a model.
+                val info = commandLocked("+\\get_info", 32) ?: return@withLock false
+                backendInfoAvailable = info.last() == "RPRT 0" &&
+                    info.dropLast(1).any { it.substringAfter(':').isNotBlank() }
+                Log.i(TAG, "rigctld backend information available=$backendInfoAvailable")
+                true
             }
             if (!ready) {
                 transport.disconnect()
@@ -190,6 +199,16 @@ class HamlibRigctldController(
         ioMutex.withLock {
             if (originalSplit == null) originalSplit = readSplitStateLocked() ?: return@withLock false
             writeSplitLocked(enabled)
+        }
+    }
+
+    override suspend fun prepareSplitModes(rxMode: String, txMode: String): Boolean = withContext(Dispatchers.IO) {
+        if (!supportsFrequencyControl || receiveOnly) return@withContext false
+        val rx = toHamlibMode(rxMode) ?: return@withContext false
+        val tx = toHamlibMode(txMode) ?: return@withContext false
+        ioMutex.withLock {
+            readVfoLocked() == "VFOA" && readSplitStateLocked() == true &&
+                matchesModeLocked(false, rx) && matchesModeLocked(true, tx)
         }
     }
 
@@ -353,6 +372,15 @@ class HamlibRigctldController(
             if (newline >= 0) {
                 val line = pendingInput.copyOfRange(0, newline).toString(Charsets.US_ASCII).trimEnd('\r')
                 pendingInput = pendingInput.copyOfRange(newline + 1, pendingInput.size)
+                if (command.startsWith("+")) {
+                    lines += line
+                    if (line.startsWith("RPRT ")) return lines.takeIf { line.drop(5).toIntOrNull() != null }
+                    if (lines.size == expectedLines) {
+                        dropConnection()
+                        return null
+                    }
+                    continue
+                }
                 if (line.startsWith("RPRT ") && expectedLines > 1) return null
                 lines += line
                 continue

@@ -37,6 +37,8 @@ enum class TrackingPhase {
     ERROR
 }
 
+enum class RadioNotice { TX_UNKNOWN, STOP_TO_RETRY, WAIT_WINDOW, CHECK_CONNECTION, CHECK_TUNING }
+
 data class RadioTrackingState(
     val isActive: Boolean = false,
     val trackingPhase: TrackingPhase = TrackingPhase.IDLE,
@@ -83,8 +85,18 @@ data class RadioTrackingState(
     val referenceSaveState: ReferenceSaveState = ReferenceSaveState.IDLE,
     val txTuning: RadioTuning? = null,
     val rxTuning: RadioTuning? = null,
-    val dualRequired: Boolean = false
+    val dualRequired: Boolean = false,
+    val waitingForCatWindow: Boolean = false
 ) {
+    val notice: RadioNotice? get() = when {
+        pttState == PttState.ERROR || (txConnected && !catTransmitStateKnown) -> RadioNotice.TX_UNKNOWN
+        missingRadio != null && isActive -> RadioNotice.STOP_TO_RETRY
+        trackingPhase == TrackingPhase.INITIALIZING && waitingForCatWindow -> RadioNotice.WAIT_WINDOW
+        !txConnected && !rxConnected && errorMessage != null -> RadioNotice.CHECK_CONNECTION
+        isActive && (txTuning?.evidence == TuningEvidence.PARTIAL || rxTuning?.evidence == TuningEvidence.PARTIAL) ->
+            RadioNotice.CHECK_TUNING
+        else -> null
+    }
     val missingRadio get() = when {
         !dualRequired || txConnected == rxConnected -> null
         txConnected -> com.rtbishop.look4sat.core.domain.model.MissingRadio.RX

@@ -74,6 +74,7 @@ class Ic705Controller(
     private val supportsData = variant !in setOf(IcomCivVariant.IC910, IcomCivVariant.IC820,
         IcomCivVariant.IC821, IcomCivVariant.LEGACY_SINGLE_LEG)
     private val supportsTone = variant !in setOf(IcomCivVariant.IC820, IcomCivVariant.IC821, IcomCivVariant.LEGACY_SINGLE_LEG)
+    private val singleLeg = variant in setOf(IcomCivVariant.SINGLE_LEG, IcomCivVariant.LEGACY_SINGLE_LEG)
     private val ioMutex = Mutex()
     private var civSession: Ic705CivSession? = null
     private var duplexModeEnabled = false
@@ -963,6 +964,20 @@ class Ic705Controller(
     }
 
     /** Configure VFO-A/RX and VFO-B/TX modes without changing the active RX VFO. */
+    override suspend fun prepareSplitModes(rxMode: String, txMode: String): Boolean {
+        if (usesManualVfoSelection) return setSplitModes(rxMode, txMode)
+        return withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                if (variant == IcomCivVariant.IC705) {
+                    verifyIc705ModeLocked(true, rxMode, false) && verifyIc705ModeLocked(false, txMode, false)
+                } else {
+                    readVfoModeLocked(true) == normalizedMode(rxMode) &&
+                        readVfoModeLocked(false) == normalizedMode(txMode)
+                }
+            }
+        }
+    }
+
     override suspend fun setSplitModes(rxMode: String?, txMode: String?): Boolean = withContext(Dispatchers.IO) {
         if (rxMode?.let(::isModeSupported) == false || txMode?.let(::isModeSupported) == false) {
             Log.w(tag, "setSplitModes: mode is not supported by $variant: rx=$rxMode tx=$txMode")
@@ -1028,6 +1043,7 @@ class Ic705Controller(
      * change which VFO is selected, so this remains the RX target while keyed.
      */
     override suspend fun setWorkingFrequency(frequencyHz: Long): Boolean = withContext(Dispatchers.IO) {
+        if (singleLeg) return@withContext setFrequency(frequencyHz) && readWorkingFrequency() == frequencyHz
         if (verifiesSatellitePair) return@withContext ioMutex.withLock {
             tuneSatellitePairLocked(frequencyHz, null) != null
         }
@@ -1055,6 +1071,7 @@ class Ic705Controller(
      * Sent every tracking cycle in split mode alongside [setWorkingFrequency].
      */
     override suspend fun setTxVfoFrequency(frequencyHz: Long): Boolean = withContext(Dispatchers.IO) {
+        if (singleLeg) return@withContext false
         if (verifiesSatellitePair) return@withContext ioMutex.withLock {
             tuneSatellitePairLocked(null, frequencyHz) != null
         }
@@ -1102,6 +1119,7 @@ class Ic705Controller(
      * Used for tuning detection in split mode.
      */
     override suspend fun readWorkingFrequency(): Long? = withContext(Dispatchers.IO) {
+        if (singleLeg) return@withContext ioMutex.withLock { readFrequencyLocked() }
         if (variant == IcomCivVariant.IC820) return@withContext ioMutex.withLock {
             val readyBeforeRead = ic820PairReady
             if (ic820FastSubAccess) {
@@ -1146,6 +1164,7 @@ class Ic705Controller(
      * Used for tuning detection in split mode.
      */
     override suspend fun readTxVfoFrequency(): Long? = withContext(Dispatchers.IO) {
+        if (singleLeg) return@withContext null
         if (variant == IcomCivVariant.IC820) return@withContext ioMutex.withLock {
             if (!sendAndWaitAck(IcomCivProtocol.buildIc820BandAccessCommand(main = true)))
                 null else readFrequencyLocked().also { if (it != ic820LastTxHz) ic820PairReady = false }

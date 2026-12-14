@@ -79,6 +79,10 @@ class RadioTrackingServiceTest {
             val state = fixture.service.state.value
             assertEquals(if (missingTx) "TX" else "RX", state.missingRadio?.name)
             assertTrue(state.canRetryRadio)
+            assertEquals(com.rtbishop.look4sat.core.domain.repository.RadioNotice.STOP_TO_RETRY,
+                state.copy(isActive = true).notice)
+            assertEquals(com.rtbishop.look4sat.core.domain.repository.RadioNotice.TX_UNKNOWN,
+                state.copy(pttState = com.rtbishop.look4sat.core.domain.repository.PttState.ERROR).notice)
             assertTrue(healthy.isConnected)
             fixture.startTracking()
             runCurrent()
@@ -161,6 +165,72 @@ class RadioTrackingServiceTest {
         }
     }
 
+    @Test fun failedTxWriteKeepsActualReadbackAndHealthyReceiverButCannotPrepareTransmit() = runTest {
+        val tx = FakeRadioController().apply { frequencyHz = 145_800_000; frequencySucceeds = false }
+        val fixture = Fixture(backgroundScope, tx, FakeRadioController())
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        val state = fixture.service.state.value
+        assertEquals(145_800_000L, state.txFrequencyHz)
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.TuningEvidence.PARTIAL, state.txTuning?.evidence)
+        assertTrue(state.rxTuning?.confirmed == true)
+        assertTrue(runCatching { fixture.service.beginTransmit(fixture.request(800)) }.isFailure)
+        assertFalse(tx.operations.contains("ptt:on"))
+    }
+
+    @Test fun ordinaryTrackingHoldsStepBoundaryJitterButAppliesLargerDopplerChange() = runTest {
+        var rate = 0.0
+        val tx = FakeRadioController().apply { resolution = 10L }
+        val fixture = Fixture(backgroundScope, tx, FakeRadioController())
+        fixture.satelliteRepo.positionAt = { fixture.position.copy(distanceRate = rate) }
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        val initial = checkNotNull(fixture.service.state.value.txFrequencyHz)
+        tx.operations.clear()
+        rate = 0.012
+        advanceTimeBy(1_100L)
+        runCurrent()
+        assertFalse(tx.operations.any { it.startsWith("frequency:") })
+        assertEquals(initial, fixture.service.state.value.txFrequencyHz)
+        rate = 0.02
+        advanceTimeBy(1_100L)
+        runCurrent()
+        assertTrue(tx.operations.any { it.startsWith("frequency:") })
+        assertTrue(checkNotNull(fixture.service.state.value.txFrequencyHz) > initial)
+    }
+
+    @Test fun unsupportedSavedModelCannotSilentlyOpenAsAnotherRadio() = runTest {
+        for ((model, transport) in listOf("missing model" to RadioControlSettings.TRANSPORT_USB,
+            RadioControlSettings.MODEL_YAESU_FT817 to "missing transport")) {
+            val tx = FakeRadioController().apply { beforeConnect = { error("Unsupported route opened") } }
+            val fixture = Fixture(backgroundScope, tx, FakeRadioController(), radioModel = model, transport = transport)
+            fixture.service.connectRadios()
+            assertFalse(fixture.service.state.value.txConnected)
+            assertTrue(fixture.service.state.value.errorMessage.orEmpty().contains("not supported"))
+        }
+    }
+
+    @Test fun dualUsbReplugAliasIsRejectedBeforeOpeningEitherPort() = runTest {
+        val wire = object : RadioTransport {
+            override val isConnected = false
+            override fun sharesUsbPortWith(otherSelector: String) = otherSelector == "alias"
+            override suspend fun connect(): Boolean = error("Overlapping interface opened")
+            override suspend fun disconnect() = Unit
+            override suspend fun write(bytes: ByteArray): Boolean = error("Overlapping interface written")
+            override suspend fun readAvailable(maxBytes: Int) = byteArrayOf()
+        }
+        val fixture = Fixture(backgroundScope, FakeRadioController(), FakeRadioController(),
+            transportFactory = { _, _, _, _ -> wire }, realControllers = true)
+        val settings = fixture.settings.radioControlSettings
+        settings.value = settings.value.copy(txRadioAddress = "original", rxRadioAddress = "alias")
+        fixture.service.connectRadios()
+        val state = fixture.service.state.value
+        assertEquals(0, state.physicalConnectionCount)
+        assertTrue(state.errorMessage.orEmpty().contains("overlapping USB"))
+    }
+
     @Test fun ic705NetworkCatDoesNotRerouteTheIndependentUsbPttPort() = runTest {
         val tx = FakeRadioController().apply { txFrequencyHz = 145900000 }
         val routes = mutableListOf<String>()
@@ -212,6 +282,7 @@ class RadioTrackingServiceTest {
                 replies.addAll((when (command) {
                     "\\get_freq" -> "145900000\n"
                     "\\get_mode" -> "USB\n2400\n"
+                    "+\\get_info" -> "get_info:\nInfo: simulated\nRPRT 0\n"
                     else -> error("Not a rigctld command: $command")
                 }).encodeToByteArray().toList())
                 return true
@@ -228,7 +299,7 @@ class RadioTrackingServiceTest {
         try {
             fixture.service.connectRadios()
             assertTrue(fixture.service.state.value.txConnected)
-            assertEquals(listOf("\\get_freq", "\\get_mode"), commands)
+            assertEquals(listOf("\\get_freq", "\\get_mode", "+\\get_info"), commands)
         } finally {
             fixture.close()
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
@@ -2047,10 +2118,13 @@ class RadioTrackingServiceTest {
         advanceTimeBy(5_999L)
         runCurrent()
         assertEquals(initial, frequencyWrites())
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.RadioNotice.WAIT_WINDOW,
+            fixture.service.state.value.notice)
         assertFalse(tx.operations.any { it.startsWith("mode:") })
         advanceTimeBy(501L)
         runCurrent()
         assertTrue(tx.operations.any { it.startsWith("mode:") })
+        assertFalse(fixture.service.state.value.waitingForCatWindow)
         assertEquals(initial + 1, frequencyWrites())
         assertTrue(slot + 10_520L in fixture.satelliteRepo.requestedTimes)
         receive.close()
@@ -2468,6 +2542,8 @@ private class FakeRadioController(
     private val remote: MutableStateFlow<RemoteRadioState>? = null,
     private val pttReadbackSupported:Boolean=false
 ) : IRadioController {
+    var resolution = 1L
+    override val trackingResolutionHz get() = resolution
     var profileSelections=0
     var onSelectProfile:((String)->Unit)?=null
     override suspend fun selectSatelliteProfile(name:String,transponderUuid:String):Boolean {

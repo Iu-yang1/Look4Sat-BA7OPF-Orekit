@@ -55,6 +55,7 @@ class Ft817Controller(
     private val recentTransactions = ArrayDeque<String>()
     override val supportsAtomicPair get() = variant == YaesuCatVariant.FT817
     override fun quantizeTrackingFrequency(frequencyHz: Long) = Ft817CatProtocol.quantizeFrequencyHz(frequencyHz)
+    override val trackingResolutionHz get() = 10L
     // Capture the operator's selected receive VFO; never infer its identity from frequency.
     private var presetRxVfoA: Boolean? = null
     private var originalSplit: Boolean? = null

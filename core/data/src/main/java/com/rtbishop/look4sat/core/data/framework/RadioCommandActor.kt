@@ -219,6 +219,7 @@ class SerialRadioController(
     override val supportsAtomicPair get() = delegate.supportsAtomicPair
     override val supportsFrequencyControl get() = delegate.supportsFrequencyControl
     override fun quantizeTrackingFrequency(frequencyHz: Long) = delegate.quantizeTrackingFrequency(frequencyHz)
+    override val trackingResolutionHz get() = delegate.trackingResolutionHz
     override suspend fun prepareSatelliteBands(rxHz: Long, txHz: Long) =
         execute { delegate.prepareSatelliteBands(rxHz, txHz) }
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?) =
@@ -280,6 +281,8 @@ class SerialRadioController(
     override suspend fun setBand(frequencyHz: Long) = execute { delegate.setBand(frequencyHz) }
     override suspend fun setVfo(vfoA: Boolean) = execute { delegate.setVfo(vfoA) }
     override suspend fun setSplitMode(enabled: Boolean) = execute { delegate.setSplitMode(enabled) }
+    override suspend fun prepareSplitModes(rxMode: String, txMode: String) =
+        execute { delegate.prepareSplitModes(rxMode, txMode) }
     override suspend fun setSplitModes(rxMode: String?, txMode: String?) =
         execute { delegate.setSplitModes(rxMode, txMode) }
     override suspend fun configureTxCtcss(toneHz: Double?) =

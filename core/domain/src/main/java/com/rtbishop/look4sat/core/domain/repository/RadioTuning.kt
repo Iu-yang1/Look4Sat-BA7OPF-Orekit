@@ -18,7 +18,9 @@ data class RadioTuning(
             val tolerance = if (model == RadioControlSettings.MODEL_ICOM_IC705) 10L else 0L
             val observed = observedHz?.takeIf { it > 0 }
             val evidence = when {
-                !acknowledged || targetHz <= 0L -> TuningEvidence.UNKNOWN
+                targetHz <= 0L -> TuningEvidence.UNKNOWN
+                !acknowledged && observed != null -> TuningEvidence.PARTIAL
+                !acknowledged -> TuningEvidence.UNKNOWN
                 observed == null -> TuningEvidence.ACK_ONLY
                 kotlin.math.abs(observed - targetHz) <= tolerance -> TuningEvidence.CONFIRMED
                 else -> TuningEvidence.PARTIAL

@@ -5,6 +5,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DialFollowPolicyTest {
+    @Test fun priorConfirmedWriteCannotImmediatelyRebaseTheDial() {
+        val anchor = DialFrequencyReference(435_100_000, 435_102_000, 435_101_000, 100)
+        assertEquals(true, anchor.possibleLateReply(435_101_000, 1_000_000_100))
+        assertEquals(false, anchor.possibleLateReply(435_101_000, 2_000_000_101))
+        assertEquals(false, anchor.possibleLateReply(435_103_000, 200))
+        assertEquals(false, anchor.possibleLateReply(435_101_000, 99))
+    }
 
     @Test
     fun slowContinuousKnobMovementDoesNotCompleteAQuietWindow() {

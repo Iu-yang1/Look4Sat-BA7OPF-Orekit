@@ -12,7 +12,15 @@ package com.rtbishop.look4sat.core.domain.utility
 import kotlin.math.roundToLong
 
 /** The nominal reference and the CAT frequency written together, before any later Doppler change. */
-data class DialFrequencyReference(val nominalHz: Long, val commandedHz: Long) {
+data class DialFrequencyReference(
+    val nominalHz: Long,
+    val commandedHz: Long,
+    val previousHz: Long? = null,
+    val confirmedNanos: Long = 0
+) {
+    fun possibleLateReply(hz: Long, nowNanos: Long): Boolean =
+        hz == previousHz && hz != commandedHz && nowNanos - confirmedNanos in 0L..2_000_000_000L
+
     fun nominalFor(observedHz: Long): Long? {
         if (nominalHz <= 0L || commandedHz <= 0L || observedHz <= 0L ||
             !DialFollowPolicy.isSameOperatingBand(commandedHz, observedHz)) return null

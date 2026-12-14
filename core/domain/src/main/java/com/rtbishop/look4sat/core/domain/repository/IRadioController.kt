@@ -61,6 +61,7 @@ interface IRadioController {
 
     /** Frequency actually represented by a successful write, including hardware channel steps. */
     fun quantizeTrackingFrequency(frequencyHz: Long): Long = frequencyHz
+    val trackingResolutionHz: Long get() = 1L
 
     /** Null means a supported query failed, not a confirmed receive state. */
     val supportsPttReadback: Boolean get() = false
@@ -127,6 +128,8 @@ interface IRadioController {
      * Default: not supported.
      */
     suspend fun setSplitMode(enabled: Boolean): Boolean = false
+
+    suspend fun prepareSplitModes(rxMode: String, txMode: String): Boolean = setSplitModes(rxMode, txMode)
 
     /**
      * Configure both sides of a split setup as one serialized transaction.

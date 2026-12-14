@@ -26,7 +26,8 @@ class RadioFrequencyPlanTest {
         val model = RadioControlSettings.MODEL_ICOM_IC820
         assertEquals(TuningEvidence.ACK_ONLY, RadioTuning.evaluate(model, 145900000, null, true).evidence)
         assertEquals(TuningEvidence.PARTIAL, RadioTuning.evaluate(model, 145900000, 145900001, true).evidence)
-        assertEquals(TuningEvidence.UNKNOWN, RadioTuning.evaluate(model, 145900000, 145900000, false).evidence)
+        assertEquals(TuningEvidence.PARTIAL, RadioTuning.evaluate(model, 145900000, 145900000, false).evidence)
+        assertEquals(TuningEvidence.UNKNOWN, RadioTuning.evaluate(model, 145900000, null, false).evidence)
         assertTrue(RadioTuning.evaluate(model, 145900000, 145900000, true).confirmed)
     }
 }
