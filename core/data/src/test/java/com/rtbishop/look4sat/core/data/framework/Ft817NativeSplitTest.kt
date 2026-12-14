@@ -7,6 +7,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Ft817NativeSplitTest {
+    @Test fun matchingFrequenciesWithWrongSidebandCannotPrepareDigitalTransmit() = runBlocking {
+        val wire = Radio()
+        val radio = Ft817Controller(null, "sim", wire)
+        assertTrue(radio.connect())
+        assertTrue(radio.setSplitMode(true))
+        wire.modes[1] = 0
+        assertNotNull(radio.tuneAndReadTrackingFrequencies(7_100_000L, 28_500_000L, "USB", "LSB"))
+        wire.modes[1] = 1
+        assertNull(radio.tuneAndReadTrackingFrequencies(7_100_000L, 28_500_000L, "USB", "LSB"))
+        assertTrue(wire.aSelected)
+        assertFalse(wire.ptt)
+        radio.disconnect()
+    }
+
     @Test fun disconnectDoesNotUndoAnOperatorSplitChangeAfterReadOnlySetup() = runBlocking {
         val wire = Radio().apply { split = true }
         val radio = Ft817Controller(null, "sim", wire)

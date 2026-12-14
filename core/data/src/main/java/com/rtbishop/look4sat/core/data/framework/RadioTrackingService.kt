@@ -934,7 +934,7 @@ class RadioTrackingService(
         }
         check(!hasTransmitClaim) { "Another transmit lease is active" }
         check(settingsRepo.radioControlSettings.value.pttMethod != RadioPttMethod.RECEIVE_ONLY) { "PTT is disabled" }
-        manualEpoch.incrementAndGet()
+        val preparationEpoch = manualEpoch.incrementAndGet()
         if (request.mode == com.rtbishop.look4sat.core.domain.ft4.DigitalTransmitMode.DIAGNOSTIC) {
             return beginDiagnosticTransmit(request)
         }
@@ -952,8 +952,8 @@ class RadioTrackingService(
             }
         }
         if (linePtt) check(prepareUsbPtt(control)) { "USB PTT port is unavailable or overlaps CAT" }
-        check(pendingControls.get() == 0) { "Radio settings are changing" }
         val safetyGeneration = txController?.pttSafetyGeneration()
+        check(preparationEpoch == manualEpoch.get() && pendingControls.get() == 0) { "Radio settings are changing" }
         transmitPreparing = true
         _state.update { it.copy(commandBusy=true, transmitPreparing=true) }
         return try {
@@ -997,8 +997,12 @@ class RadioTrackingService(
 
             val split = current.splitMode
             val receiverModel = if (split) control.radioModel else control.forRxEndpoint().radioModel
-            fun matches(radio: IRadioController, model: String, target: Long, observed: Long?) =
-                RadioTuning.evaluate(model, radio.quantizeTrackingFrequency(target), observed, true).confirmed
+            fun matches(radio: IRadioController, model: String, target: Long, observed: Long?, receive: Boolean = false): Boolean {
+                val result = RadioTuning.evaluate(model, radio.quantizeTrackingFrequency(target), observed, true)
+                _state.update { if (receive) it.copy(rxTuning = result, rxFrequencyHz = result.observedHz)
+                    else it.copy(txTuning = result, txFrequencyHz = result.observedHz) }
+                return result.confirmed
+            }
             val rxBase = current.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?:
                 TransponderMapper.mapUplinkToDownlink(nominal, transponder) ?: transponder.downlinkLow
             val targets = position.frequencyPlan.targets(nominal, rxBase, calculatorPair)
@@ -1011,7 +1015,7 @@ class RadioTrackingService(
                     control.radioModel == RadioControlSettings.MODEL_ICOM_IC9100 ||
                     control.radioModel == RadioControlSettings.MODEL_YAESU_FT817)
             val verifiedPair = if (nativePair && catBudget != null) {
-                controller.tuneAndReadTrackingFrequencies(checkNotNull(requestedRx), requestedFrequency)
+                controller.tuneAndReadTrackingFrequencies(checkNotNull(requestedRx), requestedFrequency, rxMode, txMode)
                     ?: throw Ft4CatWindowExpired()
             } else null
             val frequencySet = if (nativePair) {
@@ -1030,7 +1034,7 @@ class RadioTrackingService(
                     check(applied) { "RX frequency command was not acknowledged" }
                     if (split) {
                         val observed = receiver.readWorkingFrequency()
-                        check(matches(receiver, receiverModel, requestedRx, observed)) {
+                        check(matches(receiver, receiverModel, requestedRx, observed, receive = true)) {
                             "RX frequency readback did not match"
                         }
                     }
@@ -1039,7 +1043,7 @@ class RadioTrackingService(
             val readbackFrequency = if (catBudget != null && nativePair) {
                 val verified = verifiedPair
                 val expectedRx = checkNotNull(requestedRx)
-                check(verified != null && matches(controller, receiverModel, expectedRx, verified.rxHz)) {
+                check(verified != null && matches(controller, receiverModel, expectedRx, verified.rxHz, receive = true)) {
                     "RX frequency pair readback did not match"
                 }
                 verified.txHz
@@ -1065,7 +1069,7 @@ class RadioTrackingService(
                     }
                     check(readbackRx != null && readbackRx.second == rxMode) { "RX mode readback did not match" }
                     if (catBudget != null && requestedRx != null && receiver.supportsFrequencyControl) {
-                        check(matches(receiver, receiverModel, requestedRx, readbackRx.first)) { "RX frequency readback did not match" }
+                        check(matches(receiver, receiverModel, requestedRx, readbackRx.first, receive = true)) { "RX frequency readback did not match" }
                     }
                 }
                 readback.first
@@ -1092,7 +1096,8 @@ class RadioTrackingService(
                 diagnose("transmit/data", "DATA mode enabled split=$split")
             }
             check(catBudget == null || catBudget.remainingMillis() > 0) { "FT4 CAT preparation overran the window" }
-            check(pendingControls.get() == 0 && controller.pttSafetyGeneration() == safetyGeneration &&
+            check(preparationEpoch == manualEpoch.get() && pendingControls.get() == 0 &&
+                controller.pttSafetyGeneration() == safetyGeneration &&
                 _state.value.isActive && _state.value.currentPass == pass &&
                 _state.value.selectedTransponder == transponder) { "Radio context changed during transmit preparation" }
 
@@ -1468,14 +1473,24 @@ class RadioTrackingService(
 
     override suspend fun confirmTransmitReady(lease: TxLease) {
         check(activeTxLease == lease) { "Transmit lease is stale" }
-        val sample = if (lease.automatic && !lease.usesVox)
+        val sample = if (lease.automatic && (!lease.usesVox || lease.effectiveTxFrequencyHz != 0L))
             runCatching { sampleForTransmit(maxOf(clock.nowMillis(), lease.waveformStartUtcMillis)) } else null
         transmitMutex.withLock { confirmTransmitLocked(lease, sample) }
     }
 
     private suspend fun confirmTransmitLocked(lease: TxLease, sample: Result<RadioSample>?) {
         if (lease.usesVox) {
-            check(activeTxLease == lease) { "Transmit lease is stale" }
+            check(isTransmitLeaseValid(lease)) { "Transmit lease is stale" }
+            if (lease.effectiveTxFrequencyHz != 0L) {
+                check(pendingControls.get() == 0 && _state.value.isActive &&
+                    _state.value.trackingPhase == TrackingPhase.READY &&
+                    (!_state.value.dualRequired || rxController?.isConnected == true)) { "Radio tracking context changed" }
+                if (lease.automatic) {
+                    val orbit = checkNotNull(sample).getOrThrow()
+                    validateAutomaticLease(lease, orbit)
+                    check(orbit.current()) { "Radio tracking context changed" }
+                }
+            }
             return
         }
         val startedNanos = System.nanoTime()
@@ -1809,8 +1824,11 @@ class RadioTrackingService(
                 currentCoroutineContext().ensureActive()
                 if (hasTransmitClaim) emergencyPttOff()
                 val isSplit = _state.value.splitMode
-                if (isSplit) runSplitTracking(transponder, initialTx)
-                else runDualRadioTracking(transponder, initialTx)
+                val setupBudget = awaitFt4ControlWindow()
+                withContext(setupBudget ?: kotlin.coroutines.EmptyCoroutineContext) {
+                    if (isSplit) runSplitTracking(transponder, initialTx)
+                    else runDualRadioTracking(transponder, initialTx)
+                }
             } catch (cancelled: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 failTrackingInitialization("Radio setup was interrupted")
@@ -2032,7 +2050,7 @@ class RadioTrackingService(
             }
             runTrackingLoop(split = true)
         } finally {
-            withContext(NonCancellable) {
+            withContext(NonCancellable + Ft4CatBudget.cleanup) {
                 if (radio.isConnected) radio.setSplitMode(false)
             }
         }
@@ -2095,7 +2113,11 @@ class RadioTrackingService(
         runTrackingLoop(split = true, presetSingle = true)
     }
 
-    private suspend fun runTrackingLoop(split: Boolean, presetSingle: Boolean = false) {
+    // The setup window applies only to initialization. Each cycle installs its own deadline.
+    private suspend fun runTrackingLoop(split: Boolean, presetSingle: Boolean = false) =
+        withContext(Ft4CatBudget.cleanup) { trackCycles(split, presetSingle) }
+
+    private suspend fun trackCycles(split: Boolean, presetSingle: Boolean) {
         var lastSetTx: Long? = null
         var lastSetRx: Long? = null
         var ic820TxReference: DialFrequencyReference? = null
@@ -2328,6 +2350,14 @@ class RadioTrackingService(
                             val trackingTx = desiredTx.takeUnless { ic820ReceiveFirst }
                             val result = tunePresetHalfDuplex(tx,
                                 controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820, desiredRx, trackingTx)
+                            fun presetEvidence(target: Long, actual: Long?) = RadioTuning(
+                                tx.quantizeTrackingFrequency(target), actual, when {
+                                    !result.success -> TuningEvidence.UNKNOWN
+                                    actual == null -> TuningEvidence.HELD
+                                    else -> TuningEvidence.CONFIRMED
+                                })
+                            rxEvidence = desiredRx?.let { presetEvidence(it, result.rxHz) }
+                            txEvidence = trackingTx?.let { presetEvidence(it, result.txHz) }
                             result.rxHz?.let {
                                 lastSetRx = it; observedRx = it
                                 if (ic820ManualDial && nominalRx != null)

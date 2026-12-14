@@ -33,7 +33,10 @@ interface IRadioController {
     suspend fun prepareSatelliteBands(rxHz: Long, txHz: Long): Boolean = true
     suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult = FrequencyPairResult.UNSUPPORTED
     /** Tune and verify the final pair without releasing the controller transaction. */
-    suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?): RadioBaseFrequencies? {
+    suspend fun tuneAndReadTrackingFrequencies(
+        rxHz: Long, txHz: Long?, rxMode: String? = null, txMode: String? = null
+    ): RadioBaseFrequencies? {
+        if (rxMode != null || txMode != null) return null
         if (setTrackingFrequencies(rxHz, txHz) != FrequencyPairResult.APPLIED) return null
         return readTrackingFrequencies()?.takeIf { it.rxHz == rxHz && (txHz == null || it.txHz == txHz) }
     }

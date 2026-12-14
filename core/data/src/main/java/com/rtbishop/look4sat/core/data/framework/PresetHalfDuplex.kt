@@ -39,13 +39,12 @@ internal suspend fun tunePresetHalfDuplex(
     }
     if (!ic820) {
         val observed = radio.readFrequencyAndMode()?.first ?: return PresetTuningResult(success = false)
-        return when (presetHalfDuplexLeg(observed, rxHz, txHz)) {
-            true -> if (radio.setFrequency(checkNotNull(rxHz))) PresetTuningResult(rxHz = rxHz)
-                else PresetTuningResult(success = false)
-            false -> if (radio.setFrequency(checkNotNull(txHz))) PresetTuningResult(txHz = txHz)
-                else PresetTuningResult(success = false)
-            null -> PresetTuningResult(success = false)
-        }
+        val receive = presetHalfDuplexLeg(observed, rxHz, txHz) ?: return PresetTuningResult(success = false)
+        val target = checkNotNull(if (receive) rxHz else txHz)
+        if (!radio.setFrequency(target)) return PresetTuningResult(success = false)
+        val actual = radio.readFrequencyAndMode()?.first
+        if (actual != radio.quantizeTrackingFrequency(target)) return PresetTuningResult(success = false)
+        return if (receive) PresetTuningResult(rxHz = actual) else PresetTuningResult(txHz = actual)
     }
     if (radio.supportsAtomicPair && rxHz != null) {
         return when (radio.setTrackingFrequencies(rxHz, txHz)) {

@@ -243,17 +243,21 @@ class Ft817Controller(
         }
     }
 
-    private suspend fun tuneSelectedLocked(frequencyHz: Long): Long? {
+    private suspend fun tuneSelectedLocked(frequencyHz: Long, expectedMode: String? = null): Long? {
         val target = Ft817CatProtocol.quantizeFrequencyHz(frequencyHz)
-        val before = readFrequencyLocked()?.first ?: return null
-        if (before == target) return before
-        if (readPttLocked() != false || !setFrequencyLocked(target)) return null
-        val actual = readFrequencyLocked()?.first
+        val before = readFrequencyLocked() ?: return null
+        val (actual, mode) = if (before.first == target) before else {
+            if (readPttLocked() != false || !setFrequencyLocked(target)) return null
+            readFrequencyLocked() ?: return null
+        }
+        if (expectedMode != null && mode != expectedMode) return null
         if (actual != target) catFailure("frequency", "targetHz=$target actualHz=$actual")
-        return actual?.takeIf { it == target }
+        return actual.takeIf { it == target }
     }
 
-    private suspend fun tunePairLocked(rxHz: Long, txHz: Long?): Pair<FrequencyPairResult, RadioBaseFrequencies?> {
+    private suspend fun tunePairLocked(
+        rxHz: Long, txHz: Long?, rxMode: String? = null, txMode: String? = null
+    ): Pair<FrequencyPairResult, RadioBaseFrequencies?> {
         if (!supportsAtomicPair) return FrequencyPairResult.UNSUPPORTED to null
         when (readPttLocked()) {
             true -> return FrequencyPairResult.HELD to null
@@ -262,10 +266,10 @@ class Ft817Controller(
         }
         val pair = withPresetVfosLocked(txHz != null) { rxA ->
             if (!selectVfoLocked(rxA)) return@withPresetVfosLocked null
-            val rx = tuneSelectedLocked(rxHz) ?: return@withPresetVfosLocked null
+            val rx = tuneSelectedLocked(rxHz, rxMode) ?: return@withPresetVfosLocked null
             val tx = if (txHz != null) {
                 if (!selectVfoLocked(!rxA)) return@withPresetVfosLocked null
-                tuneSelectedLocked(txHz) ?: return@withPresetVfosLocked null
+                tuneSelectedLocked(txHz, txMode) ?: return@withPresetVfosLocked null
             } else null
             RadioBaseFrequencies(rx, tx)
         }
@@ -276,8 +280,8 @@ class Ft817Controller(
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?): FrequencyPairResult =
         withContext(Dispatchers.IO) { ioMutex.withLock { tunePairLocked(rxHz, txHz).first } }
 
-    override suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?): RadioBaseFrequencies? =
-        withContext(Dispatchers.IO) { ioMutex.withLock { tunePairLocked(rxHz, txHz).second } }
+    override suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?, rxMode: String?, txMode: String?) =
+        withContext(Dispatchers.IO) { ioMutex.withLock { tunePairLocked(rxHz, txHz, rxMode, txMode).second } }
 
     override suspend fun readTrackingFrequencies(allowBandExchange: Boolean): RadioBaseFrequencies? =
         withContext(Dispatchers.IO) {

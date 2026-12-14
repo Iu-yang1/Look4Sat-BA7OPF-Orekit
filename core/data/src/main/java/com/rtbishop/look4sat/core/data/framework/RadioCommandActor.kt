@@ -223,8 +223,8 @@ class SerialRadioController(
         execute { delegate.prepareSatelliteBands(rxHz, txHz) }
     override suspend fun setTrackingFrequencies(rxHz: Long, txHz: Long?) =
         execute { delegate.setTrackingFrequencies(rxHz, txHz) }
-    override suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?) =
-        execute { delegate.tuneAndReadTrackingFrequencies(rxHz, txHz) }
+    override suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?, rxMode: String?, txMode: String?) =
+        execute { delegate.tuneAndReadTrackingFrequencies(rxHz, txHz, rxMode, txMode) }
     override suspend fun readTrackingFrequencies(allowBandExchange: Boolean) =
         execute { delegate.readTrackingFrequencies(allowBandExchange) }
     override suspend fun startCw(text: String, wpm: Int) =

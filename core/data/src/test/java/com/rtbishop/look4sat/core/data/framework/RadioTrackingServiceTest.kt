@@ -2047,8 +2047,10 @@ class RadioTrackingServiceTest {
         advanceTimeBy(5_999L)
         runCurrent()
         assertEquals(initial, frequencyWrites())
+        assertFalse(tx.operations.any { it.startsWith("mode:") })
         advanceTimeBy(501L)
         runCurrent()
+        assertTrue(tx.operations.any { it.startsWith("mode:") })
         assertEquals(initial + 1, frequencyWrites())
         assertTrue(slot + 10_520L in fixture.satelliteRepo.requestedTimes)
         receive.close()
@@ -2483,6 +2485,11 @@ private class FakeRadioController(
     override suspend fun readPttState()=physicalPtt
     override val remoteState get() = remote
     var atomicPairSupported = false
+    var splitReadback: Pair<String?, String?>? = null
+    override suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?, rxMode: String?, txMode: String?) =
+        super<IRadioController>.tuneAndReadTrackingFrequencies(rxHz, txHz, null, null).takeIf {
+            (rxMode == null || splitReadback?.first == rxMode) && (txMode == null || splitReadback?.second == txMode)
+        }
     override val supportsAtomicPair get() = remote != null || atomicPairSupported
     override suspend fun readTrackingFrequencies(allowBandExchange: Boolean) =
         if (atomicPairSupported) com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
@@ -2598,6 +2605,7 @@ private class FakeRadioController(
 
     override suspend fun setSplitModes(rxMode: String?, txMode: String?): Boolean {
         operations += "split-modes:$rxMode:$txMode"
+        splitReadback = rxMode to txMode
         remote?.value = remote.value.copy(rxMode = rxMode ?: "FM", txMode = txMode ?: "FM")
         return true
     }

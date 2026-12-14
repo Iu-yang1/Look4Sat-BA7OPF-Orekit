@@ -407,19 +407,19 @@ class Ic705Controller(
     override val supportsAtomicPair: Boolean get() = variant == IcomCivVariant.IC820 || verifiesSatellitePair
 
     override suspend fun tuneAndReadTrackingFrequencies(
-        rxHz: Long, txHz: Long?
+        rxHz: Long, txHz: Long?, rxMode: String?, txMode: String?
     ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? = withContext(Dispatchers.IO) {
         if (verifiesSatellitePair) return@withContext ioMutex.withLock {
-            tuneSatellitePairLocked(rxHz, txHz)
+            tuneSatellitePairLocked(rxHz, txHz, rxMode, txMode)
         }
         if (variant != IcomCivVariant.IC820 || ic820Band(rxHz) == null ||
             txHz != null && ic820Band(txHz) == null) return@withContext null
-        ioMutex.withLock { tuneAndReadIc820PairLocked(rxHz, txHz) }
+        ioMutex.withLock { tuneAndReadIc820PairLocked(rxHz, txHz, rxMode, txMode) }
     }
 
     /** Write MAIN first, then SUB, so the final MAIN read also detects SATL coupling. */
     private suspend fun tuneAndReadIc820PairLocked(
-        rxHz: Long, txHz: Long?
+        rxHz: Long, txHz: Long?, rxMode: String? = null, txMode: String? = null
     ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? {
         val budget = currentCoroutineContext()[Ft4CatBudget]
         if (budget != null && budget.remainingMillis() < if (ic820FastSubAccess) 550L else 1_150L)
@@ -436,9 +436,11 @@ class Ic705Controller(
         if (originalMain != targetMain &&
             !sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(targetMain))) return null
 
+        var subModeMatches = rxMode == null
         suspend fun writeAndReadSub(): Long? {
             if ((!wasReady || ic820LastRxHz != rxHz) &&
                 !sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(rxHz))) return null
+            if (rxMode != null) subModeMatches = readModeLocked() == normalizedMode(rxMode)
             return readFrequencyLocked()
         }
         val observedSub = if (ic820FastSubAccess) {
@@ -459,8 +461,9 @@ class Ic705Controller(
             val (restored, observed) = ic820WithSubAsMainLocked(mainAlreadySelected = true) { writeAndReadSub() }
             observed.takeIf { restored }
         }
+        val mainModeMatches = txMode == null || observedSub != null && readModeLocked() == normalizedMode(txMode)
         val observedMain = if (observedSub != null) readFrequencyLocked() else null
-        val verified = observedSub == rxHz && observedMain == targetMain
+        val verified = subModeMatches && mainModeMatches && observedSub == rxHz && observedMain == targetMain
         diagnose(if (verified) "pair/verified" else "pair/failed",
             "transaction=tune-read-restore directSub=$ic820FastSubAccess " +
                 "targetSub=$rxHz observedSub=$observedSub targetMain=$targetMain observedMain=$observedMain " +
@@ -1522,7 +1525,7 @@ class Ic705Controller(
 
     /** Verify both legs after the final write: SAT tracing can also move the other band. */
     private suspend fun tuneSatellitePairLocked(
-        rxHz: Long?, txHz: Long?
+        rxHz: Long?, txHz: Long?, rxMode: String? = null, txMode: String? = null
     ): com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? {
         if (!isConnected || rxHz != null && rxHz <= 0 || txHz != null && txHz <= 0) return null
         var result: com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies? = null
@@ -1540,8 +1543,10 @@ class Ic705Controller(
             if (rxHz != null && rxHz != originalRx &&
                 !sendAndWaitAck(IcomCivProtocol.buildSetFreqCommand(rxHz))) return null
             val actualRx = readFrequencyLocked() ?: return null
+            if (rxMode != null && readModeLocked() != normalizedMode(rxMode)) return null
             if (!sendAndWaitAck(selectVfoCommand(false))) return null
             val actualTx = readFrequencyLocked() ?: return null
+            if (txMode != null && readModeLocked() != normalizedMode(txMode)) return null
             if (actualRx == targetRx && actualTx == targetTx) {
                 result = com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(actualRx, actualTx)
             } else {
