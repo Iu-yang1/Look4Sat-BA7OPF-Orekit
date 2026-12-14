@@ -30,7 +30,8 @@ import com.rtbishop.look4sat.core.domain.ft4.IFt4TransmitCoordinator
 import com.rtbishop.look4sat.core.domain.ft4.TxLease
 import com.rtbishop.look4sat.core.domain.ft4.TxRequest
 import com.rtbishop.look4sat.core.domain.predict.OrbitalPass
-import com.rtbishop.look4sat.core.domain.predict.SPEED_OF_LIGHT
+import com.rtbishop.look4sat.core.domain.repository.RadioTuning
+import com.rtbishop.look4sat.core.domain.repository.TuningEvidence
 import com.rtbishop.look4sat.core.domain.repository.IRadioController
 import com.rtbishop.look4sat.core.domain.repository.IRadioTrackingService
 import com.rtbishop.look4sat.core.domain.repository.ISatelliteRepo
@@ -759,19 +760,7 @@ class RadioTrackingService(
             profile.supportsSatelliteMode && settings.duplexMode == RadioControlSettings.DUPLEX_MODE_SATELLITE
 
     private suspend fun connectController(controller: IRadioController, leg: String): Boolean = try {
-        if (!controller.connect()) false else {
-            val settings = settingsRepo.radioControlSettings.value
-            val profile = radioProfile(settings.radioModel)
-            val automaticLayout = _state.value.splitMode && !profile.isL4s && !profile.isN76 &&
-                profile.icomVariant !in setOf(IcomCivVariant.IC820, IcomCivVariant.IC821) &&
-                (profile.capabilities.singleRadioSplit || profile.yaesuVariant == YaesuCatVariant.FT817)
-            val selected = _state.value.selectedTransponder
-            if (automaticLayout && selected != null && !controller.setSplitMode(selected.uplinkLow != null)) {
-                diagnose("connect/setup", "Split/SAT initialization was not confirmed", ControlDiagnosticSeverity.ERROR)
-                withContext(NonCancellable) { controller.disconnect() }
-                false
-            } else true
-        }
+        controller.connect()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
@@ -945,6 +934,9 @@ class RadioTrackingService(
             }
 
             val split = current.splitMode
+            val receiverModel = if (split) control.radioModel else control.forRxEndpoint().radioModel
+            fun matches(radio: IRadioController, model: String, target: Long, observed: Long?) =
+                RadioTuning.evaluate(model, radio.quantizeTrackingFrequency(target), observed, true).confirmed
             val rxBase = current.nominalRxFrequencyHz ?: nativeBaseOverride?.rxHz ?:
                 TransponderMapper.mapUplinkToDownlink(nominal, transponder) ?: transponder.downlinkLow
             val requestedRx = calculatorPair?.rxHz ?: rxBase?.let(position::getDownlinkFreq)
@@ -974,7 +966,7 @@ class RadioTrackingService(
                     check(applied) { "RX frequency command was not acknowledged" }
                     if (split) {
                         val observed = receiver.readWorkingFrequency()
-                        check(observed != null && kotlin.math.abs(observed - requestedRx) <= 10L) {
+                        check(matches(receiver, receiverModel, requestedRx, observed)) {
                             "RX frequency readback did not match"
                         }
                     }
@@ -983,8 +975,7 @@ class RadioTrackingService(
             val readbackFrequency = if (catBudget != null && nativePair) {
                 val verified = verifiedPair
                 val expectedRx = checkNotNull(requestedRx)
-                val tolerance = if (control.radioModel == RadioControlSettings.MODEL_YAESU_FT817) 9L else 0L
-                check(verified != null && kotlin.math.abs(verified.rxHz - expectedRx) <= tolerance) {
+                check(verified != null && matches(controller, receiverModel, expectedRx, verified.rxHz)) {
                     "RX frequency pair readback did not match"
                 }
                 verified.txHz
@@ -1010,14 +1001,13 @@ class RadioTrackingService(
                     }
                     check(readbackRx != null && readbackRx.second == rxMode) { "RX mode readback did not match" }
                     if (catBudget != null && requestedRx != null && receiver.supportsFrequencyControl) {
-                        check(kotlin.math.abs(readbackRx.first - requestedRx) <= 10L) { "RX frequency readback did not match" }
+                        check(matches(receiver, receiverModel, requestedRx, readbackRx.first)) { "RX frequency readback did not match" }
                     }
                 }
                 readback.first
             }
             val effectiveFrequency = checkNotNull(readbackFrequency) { "TX frequency readback was unavailable" }
-            // Legacy Yaesu CAT uses 10 Hz frequency resolution.
-            check(kotlin.math.abs(effectiveFrequency - requestedFrequency) <= 10L) {
+            check(matches(controller, control.radioModel, requestedFrequency, effectiveFrequency)) {
                 "TX frequency readback did not match"
             }
             val profile = radioProfile(settingsRepo.radioControlSettings.value.radioModel)
@@ -2039,17 +2029,37 @@ class RadioTrackingService(
             val window = Ft4CatWindow.following(clock.nowMillis()).takeIf { ft4Coordination.active }
             val budget = window?.let { Ft4CatBudget(it, clock) }
             try {
-                withContext(budget ?: kotlin.coroutines.EmptyCoroutineContext) {
+                val cycleRevision = tuningRevision.get()
+                val epoch = connectionEpoch.get()
+                val sampled = _state.value
+                val pass = sampled.currentPass ?: break
+                val transponder = sampled.selectedTransponder ?: break
+                val station = settingsRepo.stationPosition.value
+                val sample = clock.snapshot()
+                val position = if (sample.utcMillis < pass.losTime)
+                    satelliteRepo.getPosition(pass.orbitalObject, station, sample.utcMillis) else null
+                val midpointPosition = if (position != null && window != null && budget != null &&
+                    budget.remainingMillis() >= 450L && lastFt4Slot != window.nextSlotUtcMillis &&
+                    window != ft4Coordination.reservedWindow)
+                    satelliteRepo.getPosition(pass.orbitalObject, station, window.midpointUtcMillis) else null
+                val guard = RadioTargetGuard {
+                    val time = clock.snapshot()
+                    val elapsed = (time.monotonicNanos - sample.monotonicNanos) / 1_000_000L
+                    cycleRevision == tuningRevision.get() && epoch == connectionEpoch.get() &&
+                        _state.value.isActive && _state.value.currentPass == pass &&
+                        _state.value.selectedTransponder == transponder && station == settingsRepo.stationPosition.value &&
+                        time.utcMillis < pass.losTime && elapsed >= 0L &&
+                        kotlin.math.abs(time.utcMillis - sample.utcMillis - elapsed) <= 250L &&
+                        (window != null || !ft4Coordination.active)
+                }
+                withContext(guard + (budget ?: kotlin.coroutines.EmptyCoroutineContext)) {
                 transmitMutex.withLock {
-                    val mayTune = pendingControls.get()==0 && (budget == null || (budget.remainingMillis() >= 450L &&
+                    val mayTune = pendingControls.get()==0 && (budget == null || (midpointPosition != null && budget.remainingMillis() >= 450L &&
                         lastFt4Slot != window.nextSlotUtcMillis && window != ft4Coordination.reservedWindow))
-                    if (!hasTransmitClaim && mayTune) refreshCatTransmitState()
-                    val current = _state.value
-                    if (!current.isActive) return@withLock
-                    val pass = current.currentPass ?: return@withLock
-                    val transponder = current.selectedTransponder ?: return@withLock
+                    if (!_state.value.isActive || _state.value.currentPass != pass || cycleRevision != tuningRevision.get()) return@withLock
                     val now = clock.nowMillis()
                     if (now >= pass.losTime) {
+                        val current = _state.value
                         if (hasTransmitClaim || (connectedCatPttSupported &&
                             (current.pttState!=PttState.OFF || txController?.remoteState?.value?.txSource?.let {it!=0}==true)))
                             forcePttOffLocked(null)
@@ -2057,7 +2067,10 @@ class RadioTrackingService(
                             lastCommandError = "Satellite pass reached LOS") }
                         return@withLock
                     }
-                    val cycleRevision = tuningRevision.get()
+                    if (position == null) return@withLock
+                    guard.checkCurrent()
+                    if (!hasTransmitClaim && mayTune) refreshCatTransmitState()
+                    val current = _state.value
                     val isLinear = DopplerFrequencyCalculator.isLinearTransponder(transponder)
                     val controlSettings = settingsRepo.radioControlSettings.value
                     val dialDeadband = if (isLinear) {
@@ -2081,7 +2094,6 @@ class RadioTrackingService(
                         revision = cycleRevision
                         previousOffset = offset
                     }
-                    val position = satelliteRepo.getPosition(pass.orbitalObject, settingsRepo.stationPosition.value, now)
                     val tx = txController
                     val rx = if (split) tx else rxController
                     if (budget == null && tx?.remoteState?.value?.capabilities?.trackingDisplay==true) {
@@ -2113,6 +2125,9 @@ class RadioTrackingService(
                     if (calculated != null) base = calculated.nominalTxHz
                     var observedTx = current.txFrequencyHz
                     var observedRx = current.rxFrequencyHz
+                    var txEvidence = current.txTuning
+                    var rxEvidence = current.rxTuning
+                    val rxModel = if (split) controlSettings.radioModel else controlSettings.forRxEndpoint().radioModel
                     suspend fun readTx() = if (split) tx?.readTxVfoFrequency() else tx?.readFrequencyAndMode()?.first
                     suspend fun readRx() = if (split) rx?.readWorkingFrequency() else rx?.readFrequencyAndMode()?.first
                     // Do not change the nominal pair under a waveform, even from the RX dial.
@@ -2124,7 +2139,7 @@ class RadioTrackingService(
                         (budget == null || mayTune && budget.remainingMillis() >= 1_000L)
                     val dialPair = if (pollIc820Dial) {
                         lastIc820DialRead = now
-                        tx?.readTrackingFrequencies(allowBandExchange = !ft4Coordination.active)
+                        tx.readTrackingFrequencies(allowBandExchange = !ft4Coordination.active)
                     } else null
                     if (!frozen && (budget == null && !presetSingle || dialPair != null) &&
                         calculated == null && tx?.remoteState==null) {
@@ -2149,19 +2164,8 @@ class RadioTrackingService(
                             )
                             dialFollowState = result.state
                             result.acceptedFrequencyHz?.let { acceptedFrequency ->
-                                val velocity = position.distanceRate * 1000.0
                                 val reference = if (leg == DialLeg.TX) ic820TxReference else ic820RxReference
-                                val candidate = if (ic820ManualDial) {
-                                    // The CAT target can belong to a previous FT4
-                                    // midpoint. Undo its Doppler, not today's velocity.
-                                    reference?.nominalFor(acceptedFrequency)
-                                } else if (leg == DialLeg.TX) {
-                                    (acceptedFrequency.toDouble() * SPEED_OF_LIGHT /
-                                        (SPEED_OF_LIGHT + velocity)).toLong()
-                                } else {
-                                    (acceptedFrequency.toDouble() * SPEED_OF_LIGHT /
-                                        (SPEED_OF_LIGHT - velocity)).toLong()
-                                }
+                                val candidate = reference?.nominalFor(acceptedFrequency)
                                 val nominalLeg = if(leg==DialLeg.TX) current.nominalTxFrequencyHz else current.nominalRxFrequencyHz
                                 if (candidate != null && candidate > 0L && nominalLeg!=null && kotlin.math.abs(candidate-nominalLeg)<=1_000_000L) {
                                     val rxReference=nativeBaseOverride?.rxHz ?: current.nominalRxFrequencyHz
@@ -2206,9 +2210,7 @@ class RadioTrackingService(
                     if (cycleRevision != tuningRevision.get() || !_state.value.isActive || pendingControls.get()!=0) return@withLock
                     val nominalRx = calculated?.nominalRxHz ?: nativeBaseOverride?.rxHz ?: (transponder.uplinkCenterFrequency()?.let { TransponderMapper.mapUplinkToDownlink(it, transponder) }
                         ?: transponder.downlinkLow)?.plus(offset)
-                    val tunePosition = if (window != null && mayTune && !frozen) {
-                        satelliteRepo.getPosition(pass.orbitalObject, settingsRepo.stationPosition.value, window.midpointUtcMillis)
-                    } else position
+                    val tunePosition = if (mayTune && !frozen) midpointPosition ?: position else position
                     val tuneCalculated = if (tunePosition === position) calculated
                         else calculatorTuning?.frequencies(transponder, tunePosition, offset)
                     val desiredTx = tuneCalculated?.txHz ?: base?.let(tunePosition::getUplinkFreq)
@@ -2236,6 +2238,7 @@ class RadioTrackingService(
                         if(cycleRevision!=tuningRevision.get()) return@withLock
                         val txWriteAllowed = current.pttState == PttState.OFF
                         var wroteTx = false
+                        var wroteRx = false
                         if (presetSingle && tx?.isConnected == true) {
                             val ic820ReceiveFirst =
                                 controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820 && ft4Coordination.active
@@ -2260,40 +2263,79 @@ class RadioTrackingService(
                             else if (tx.supportsAtomicPair) "Yaesu CAT frequency pair not applied; see yaesu diagnostics"
                             else "Preset RX/TX VFO could not be identified or tuned; check the radio preset")
                         } else if (split && tx?.supportsAtomicPair == true && desiredRx != null) {
-                            when (tx.setTrackingFrequenciesForReference(desiredRx, desiredTx,current.remoteRadio?.nativeProfileGeneration)) {
+                            val pair = if (tx.remoteState == null)
+                                tx.tuneAndReadTrackingFrequencies(desiredRx, desiredTx) else null
+                            val result = if (tx.remoteState != null)
+                                tx.setTrackingFrequenciesForReference(desiredRx, desiredTx,current.remoteRadio?.nativeProfileGeneration)
+                            else if (pair != null) FrequencyPairResult.APPLIED else FrequencyPairResult.HELD
+                            when (result) {
                                 FrequencyPairResult.APPLIED -> {
-                                    observedTx = tx.remoteState?.value?.txFrequencyHz
-                                        ?: desiredTx?.let(tx::quantizeTrackingFrequency)
-                                    observedRx = tx.remoteState?.value?.rxFrequencyHz
-                                        ?: tx.quantizeTrackingFrequency(desiredRx)
-                                    lastSetTx = observedTx; lastSetRx = observedRx
+                                    val snapshot = tx.remoteState?.value
+                                    observedTx = pair?.txHz ?: snapshot?.txFrequencyHz
+                                    observedRx = pair?.rxHz ?: snapshot?.rxFrequencyHz
+                                    txEvidence = trackingTarget(tx, desiredTx, false)?.let {
+                                        RadioTuning.evaluate(controlSettings.radioModel, it, observedTx, true)
+                                    }
+                                    rxEvidence = RadioTuning.evaluate(rxModel, checkNotNull(trackingTarget(rx, desiredRx, true)), observedRx, true)
+                                    lastSetTx = observedTx.takeIf { txEvidence?.confirmed == true }
+                                    lastSetRx = observedRx.takeIf { rxEvidence.confirmed }
+                                    wroteTx = lastSetTx != null
+                                    wroteRx = lastSetRx != null
                                 }
-                                FrequencyPairResult.HELD -> Unit
+                                FrequencyPairResult.HELD -> {
+                                    val evidence = if (tx.remoteState == null) TuningEvidence.UNKNOWN else TuningEvidence.HELD
+                                    txEvidence = desiredTx?.let { RadioTuning(tx.quantizeTrackingFrequency(it), null, evidence) }
+                                    rxEvidence = RadioTuning(tx.quantizeTrackingFrequency(desiredRx), null, evidence)
+                                    if (tx.remoteState == null && budget == null)
+                                        failTrackingCommand("Atomic RX/TX readback unavailable")
+                                }
                                 else -> failTrackingCommand("Atomic RX/TX frequency pair was not applied")
                             }
                         } else {
                         if (txWriteAllowed && tx?.isConnected == true && desiredTx != null &&
-                            (budget == null && controlSettings.radioModel != RadioControlSettings.MODEL_ICOM_IC705 || desiredTx != lastSetTx)) {
+                            tx.quantizeTrackingFrequency(desiredTx) != lastSetTx) {
                             val ok = if (split) tx.setTxVfoFrequency(desiredTx) else tx.setFrequency(desiredTx)
-                            if (ok) {
-                                val actual = tx.quantizeTrackingFrequency(desiredTx)
-                                lastSetTx = actual; observedTx = actual; wroteTx = true
+                            wroteTx = ok
+                            if (!ok) {
+                                txEvidence = RadioTuning(tx.quantizeTrackingFrequency(desiredTx), null, TuningEvidence.UNKNOWN)
+                                lastSetTx = null
+                                failTrackingCommand("TX frequency was not acknowledged")
                             }
-                            else failTrackingCommand("TX frequency was not acknowledged")
                         }
                         if (rx?.isConnected == true && rx.supportsFrequencyControl && desiredRx != null &&
-                            (budget == null && controlSettings.radioModel != RadioControlSettings.MODEL_ICOM_IC705 || desiredRx != lastSetRx)) {
+                            rx.quantizeTrackingFrequency(desiredRx) != lastSetRx) {
                             if (split && wroteTx && controlSettings.sharedBusCommandDelayMillis > 0L) {
                                 delay(controlSettings.sharedBusCommandDelayMillis)
                             }
                             val ok = if (split) rx.setWorkingFrequency(desiredRx) else rx.setFrequency(desiredRx)
-                            if (ok) {
-                                val actual = rx.quantizeTrackingFrequency(desiredRx)
-                                lastSetRx = actual; observedRx = actual
+                            wroteRx = ok
+                            if (!ok) {
+                                rxEvidence = RadioTuning(rx.quantizeTrackingFrequency(desiredRx), null, TuningEvidence.UNKNOWN)
+                                lastSetRx = null
+                                failTrackingCommand("RX frequency was not acknowledged")
                             }
-                            else failTrackingCommand("RX frequency was not acknowledged")
+                        }
+                        // Read after both writes so a linked VFO cannot silently undo the first one.
+                        if (tx != null && desiredTx != null && (wroteTx || split && wroteRx)) {
+                            val target = tx.quantizeTrackingFrequency(desiredTx)
+                            txEvidence = RadioTuning.evaluate(controlSettings.radioModel, target, readTx(), wroteTx || lastSetTx == target)
+                            observedTx = txEvidence.observedHz
+                            lastSetTx = target.takeIf { txEvidence.confirmed }
+                            if (!txEvidence.confirmed) failTrackingCommand("TX frequency not confirmed")
+                        }
+                        if (rx != null && desiredRx != null && (wroteRx || split && wroteTx)) {
+                            val target = rx.quantizeTrackingFrequency(desiredRx)
+                            rxEvidence = RadioTuning.evaluate(rxModel, target, readRx(), wroteRx || lastSetRx == target)
+                            observedRx = rxEvidence.observedHz
+                            lastSetRx = target.takeIf { rxEvidence.confirmed }
+                            if (!rxEvidence.confirmed) failTrackingCommand("RX frequency not confirmed")
                         }
                         }
+                        // Anchor only to a confirmed write. A dial poll may be a rejected cross-band sample.
+                        if (lastSetTx != null && base != null && observedTx != null && wroteTx)
+                            ic820TxReference = DialFrequencyReference(checkNotNull(base), checkNotNull(observedTx))
+                        if (lastSetRx != null && nominalRx != null && observedRx != null && wroteRx)
+                            ic820RxReference = DialFrequencyReference(nominalRx, checkNotNull(observedRx))
                     }
                     if (cycleRevision != tuningRevision.get()) return@withLock
                     _state.update {
@@ -2303,13 +2345,15 @@ class RadioTrackingService(
                             txBaseFrequencyHz = base,
                             txFrequencyHz = observedTx,
                             rxFrequencyHz = observedRx,
+                            txTuning = txEvidence,
+                            rxTuning = rxEvidence,
                             targetTxFrequencyHz = trackingTarget(tx,desiredTx,false),
-                            targetRxFrequencyHz = trackingTarget(tx,desiredRx,true),
+                            targetRxFrequencyHz = trackingTarget(rx,desiredRx,true),
                             nominalTxFrequencyHz = base,
                             nominalRxFrequencyHz = nominalRx,
                             calculatorLinked=calculatorTuning!=null,
-                            txDopplerCorrectionHz = dopplerCorrection(if(tx?.remoteState!=null)desiredTx else observedTx, base),
-                            rxDopplerCorrectionHz = dopplerCorrection(if(tx?.remoteState!=null)desiredRx else observedRx, nominalRx),
+                            txDopplerCorrectionHz = dopplerCorrection(desiredTx, base),
+                            rxDopplerCorrectionHz = dopplerCorrection(desiredRx, nominalRx),
                             azimuth = Math.toDegrees(position.azimuth),
                             elevation = Math.toDegrees(position.elevation),
                             distance = position.distance
@@ -2807,7 +2851,7 @@ class RadioTrackingService(
     }
     private fun trackingTarget(radio:IRadioController?,hz:Long?,rx:Boolean):Long? {
         if(hz==null) return null
-        val remote=radio?.remoteState?.value ?: return hz
+        val remote=radio?.remoteState?.value ?: return radio?.quantizeTrackingFrequency(hz) ?: hz
         if (!radioProfile(settingsRepo.radioControlSettings.value.radioModel).isL4s) return hz
         if(remote.capabilities?.atomicPair!=true) return hz
         return com.rtbishop.look4sat.core.domain.repository.l4sTrackingTarget(hz,

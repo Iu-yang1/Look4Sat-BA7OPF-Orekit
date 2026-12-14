@@ -1260,6 +1260,28 @@ class RadioTrackingServiceTest {
         fixture.close()
     }
     @Test
+    fun queuedWriteRequiresCurrentTargetEvenWhenConnectionSurvives() = runTest {
+        val actor = RadioCommandActor(backgroundScope) { _, _ -> }
+        val delegate = FakeRadioController()
+        val radio = SerialRadioController(delegate, actor)
+        assertTrue(radio.connect())
+        val wait = CompletableDeferred<Unit>()
+        val blocker = async { actor.execute { wait.await() } }
+        var valid = true
+        val result = async { runCatching {
+            kotlinx.coroutines.withContext(RadioTargetGuard { valid }) { radio.setFrequency(145_915_000L) }
+        } }
+        runCurrent()
+        valid = false
+        wait.complete(Unit)
+        blocker.await()
+        assertTrue(result.await().isFailure)
+        assertTrue(radio.isConnected)
+        assertFalse(delegate.operations.any { it.startsWith("frequency:") })
+        assertTrue(radio.setFrequency(145_916_000L))
+    }
+
+    @Test
     fun retiredSessionSkipsPendingTuningAndKeyingButAllowsStopAndClose() = runTest {
         val actor = RadioCommandActor(backgroundScope) { _, _ -> }
         val delegate = FakeRadioController()
@@ -2239,6 +2261,8 @@ class RadioTrackingServiceTest {
         release.complete(Unit)
         ending.await()
         val commands = tx.operations.count { it.startsWith("frequency:") }
+        // Unchanged targets are coalesced. Require a real Doppler change after release.
+        fixture.satelliteRepo.positionAt = { fixture.position.copy(distanceRate = -1.2) }
         advanceTimeBy(2_100L)
         runCurrent()
         assertEquals(PttState.OFF, fixture.service.state.value.pttState)

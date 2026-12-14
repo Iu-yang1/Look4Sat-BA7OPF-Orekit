@@ -182,6 +182,14 @@ class RadioCommandActor(
     }
 }
 
+internal class RadioTargetGuard(private val valid: () -> Boolean) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<RadioTargetGuard>
+    fun checkCurrent() {
+        if (!valid()) throw CancellationException("Radio target has changed")
+    }
+}
+
 class SerialRadioController(
     private val delegate: IRadioController,
     private val actor: RadioCommandActor,
@@ -193,12 +201,16 @@ class SerialRadioController(
     override val commandTimeoutMillis get() = delegate.commandTimeoutMillis
     private suspend fun <T> execute(operation: suspend () -> T): T {
         val budget = coroutineContext[Ft4CatBudget]
+        val target = coroutineContext[RadioTargetGuard]
+        target?.checkCurrent()
         budget?.checkBeforeCommand()
         return actor.execute(delegate.commandTimeoutMillis) {
             checkSession()
+            target?.checkCurrent()
             budget?.checkBeforeCommand()
             val result = if (budget == null) operation() else withContext(budget) { operation() }
             checkSession()
+            target?.checkCurrent()
             budget?.checkBeforeCommand()
             result
         }

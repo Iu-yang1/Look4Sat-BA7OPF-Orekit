@@ -80,7 +80,9 @@ data class RadioTrackingState(
     val catTransmitting: Boolean = false,
     val calculatorReference: com.rtbishop.look4sat.core.domain.utility.CalculatorReference? = null,
     val externalPtt: com.rtbishop.look4sat.core.domain.model.RadioPttMethod? = null,
-    val referenceSaveState: ReferenceSaveState = ReferenceSaveState.IDLE
+    val referenceSaveState: ReferenceSaveState = ReferenceSaveState.IDLE,
+    val txTuning: RadioTuning? = null,
+    val rxTuning: RadioTuning? = null
 ) {
     val referenceEditingLocked get() = transmitPreparing || txLeaseId!=null || transmitOwner!=RadioTransmitOwner.NONE ||
         offlineSyncProgress!=null || trackingPhase==TrackingPhase.INITIALIZING ||
