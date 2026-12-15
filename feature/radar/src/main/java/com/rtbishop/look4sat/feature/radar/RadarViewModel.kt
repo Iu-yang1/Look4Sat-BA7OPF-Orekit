@@ -48,7 +48,7 @@ import com.rtbishop.look4sat.core.domain.usecase.IAddToCalendar
 import com.rtbishop.look4sat.core.domain.usecase.ISaveImage
 import com.rtbishop.look4sat.core.domain.usecase.IShowToast
 import com.rtbishop.look4sat.core.domain.utility.round
-import com.rtbishop.look4sat.core.presentation.formatFrequency
+import com.rtbishop.look4sat.core.presentation.radioFrequencyDisplay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
@@ -378,14 +378,14 @@ class RadarViewModel(
                                 label = "TX (Uplink)",
                                 isConnected = svc.txConnected,
                                 frequencyHz = svc.txFrequencyHz,
-                                frequencyDisplay = svc.txFrequencyHz?.let { formatFrequency(it) } ?: "---",
+                                frequencyDisplay = radioFrequencyDisplay(svc.txFrequencyHz, svc.txTuning) ?: "---",
                                 mode = svc.txMode
                             ),
                             rxPanel = RadioPanelState(
                                 label = "RX (Downlink)",
                                 isConnected = svc.rxConnected,
                                 frequencyHz = svc.rxFrequencyHz,
-                                frequencyDisplay = svc.rxFrequencyHz?.let { formatFrequency(it) } ?: "---",
+                                frequencyDisplay = radioFrequencyDisplay(svc.rxFrequencyHz, svc.rxTuning) ?: "---",
                                 mode = svc.rxMode
                             ),
                             txBaseFrequencyHz = svc.txBaseFrequencyHz,

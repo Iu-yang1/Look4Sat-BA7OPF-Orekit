@@ -179,6 +179,41 @@ class RadioTrackingServiceTest {
         assertFalse(tx.operations.contains("ptt:on"))
     }
 
+    @Test fun ft4PreparationRetainsEachRadiosEvidenceWhenOneWriteFails() = runTest {
+        for (failTx in listOf(true, false)) {
+            val tx = FakeRadioController()
+            val rx = FakeRadioController()
+            val fixture = Fixture(backgroundScope, tx, rx, nowProvider = { 1_003_500L })
+            fixture.service.connectRadios()
+            fixture.startTracking()
+            runCurrent()
+            val previous = fixture.service.state.value
+            assertTrue(previous.rxTuning?.confirmed == true && previous.txTuning?.confirmed == true)
+            val failed = if (failTx) tx else rx
+            failed.frequencySucceeds = false
+            failed.frequencyReadbackOffset = 350L
+            tx.operations.clear()
+            rx.operations.clear()
+            val request = fixture.request(801L, waveformStartUtcMillis = 1_005_500L).copy(
+                ft4CatWindow = com.rtbishop.look4sat.core.domain.ft4.Ft4CatWindow(1_005_000L))
+            assertTrue(runCatching { fixture.service.beginTransmit(request) }.isFailure)
+            val result = fixture.service.state.value
+            val rejected = if (failTx) result.txTuning else result.rxTuning
+            assertEquals(com.rtbishop.look4sat.core.domain.repository.TuningEvidence.PARTIAL, rejected?.evidence)
+            assertEquals(failed.frequencyHz + 350L, rejected?.observedHz)
+            if (failTx) {
+                assertEquals(previous.rxTuning, result.rxTuning)
+                assertFalse(rx.operations.any { it.startsWith("frequency:") })
+            } else {
+                assertTrue(result.txTuning?.confirmed == true)
+                assertEquals(tx.frequencyHz, result.txFrequencyHz)
+            }
+            assertFalse("ptt:on" in tx.operations)
+            assertNull(result.txLeaseId)
+            fixture.close()
+        }
+    }
+
     @Test fun ordinaryTrackingHoldsStepBoundaryJitterButAppliesLargerDopplerChange() = runTest {
         var rate = 0.0
         val tx = FakeRadioController().apply { resolution = 10L }
@@ -1321,6 +1356,30 @@ class RadioTrackingServiceTest {
         assertNull(presetHalfDuplexLeg(7_100_000, 435_100_000, 145_900_000))
         assertNull(presetHalfDuplexLeg(145_900_000, 145_900_000, 145_900_000))
         assertEquals(true, presetHalfDuplexLeg(435_101_000, 435_100_000, null))
+    }
+
+    @Test fun ic820FastAcknowledgementDoesNotPublishTargetsAsMeasuredFrequencies() = runTest {
+        val radio = FakeRadioController().apply { atomicPairSupported = true }
+        val fixture = Fixture(backgroundScope, radio, FakeRadioController(),
+            radioModel = RadioControlSettings.MODEL_ICOM_IC820, splitMode = true)
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        assertTrue(fixture.service.state.value.rxTuning?.confirmed == true)
+        radio.ackOnlyPair = true
+        advanceTimeBy(1_100L)
+        runCurrent()
+        val pending = fixture.service.state.value
+        assertNull(pending.rxFrequencyHz)
+        assertNull(pending.txFrequencyHz)
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.TuningEvidence.ACK_ONLY, pending.rxTuning?.evidence)
+        assertEquals(com.rtbishop.look4sat.core.domain.repository.TuningEvidence.ACK_ONLY, pending.txTuning?.evidence)
+        radio.ackOnlyPair = false
+        advanceTimeBy(1_100L)
+        runCurrent()
+        assertTrue(fixture.service.state.value.rxTuning?.confirmed == true)
+        assertEquals(radio.frequencyHz, fixture.service.state.value.rxFrequencyHz)
+        fixture.close()
     }
 
     @Test fun ic820PresetPrefersAtomicPairWhenControllerSupportsIt() = runTest {
@@ -2561,6 +2620,7 @@ private class FakeRadioController(
     override suspend fun readPttState()=physicalPtt
     override val remoteState get() = remote
     var atomicPairSupported = false
+    var ackOnlyPair = false
     var splitReadback: Pair<String?, String?>? = null
     override suspend fun tuneAndReadTrackingFrequencies(rxHz: Long, txHz: Long?, rxMode: String?, txMode: String?) =
         super<IRadioController>.tuneAndReadTrackingFrequencies(rxHz, txHz, null, null).takeIf {
@@ -2582,7 +2642,7 @@ private class FakeRadioController(
         if (atomicPairSupported && remote == null) {
             frequencyHz = rxHz
             if (txHz != null) txFrequencyHz = txHz
-            return FrequencyPairResult.APPLIED
+            return if (ackOnlyPair) FrequencyPairResult.ACK_ONLY else FrequencyPairResult.APPLIED
         }
         if (remote?.value?.txSource != 0) return FrequencyPairResult.FAILED
         frequencyHz = rxHz; txFrequencyHz = txHz ?: 0

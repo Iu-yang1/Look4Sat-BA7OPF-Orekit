@@ -498,7 +498,7 @@ class Ic705Controller(
         val previousRx = ic820LastRxHz ?: return null
         val previousTx = ic820LastTxHz ?: return null
         val budget = currentCoroutineContext()[Ft4CatBudget]
-        val minimum = if (ic820FastSubAccess) 400L else 850L
+        val minimum = if (ic820FastSubAccess) 400L else IC820_EXCHANGE_BUDGET_MS
         if (budget != null && budget.remainingMillis() < minimum) return null
 
         ic820PairReady = false
@@ -670,7 +670,7 @@ class Ic705Controller(
         } ?: false
         if (!updateRx && !updateTx) {
             ic820PairReady = true
-            return FrequencyPairResult.APPLIED
+            return if (ic820FastCycles == 0) FrequencyPairResult.APPLIED else FrequencyPairResult.ACK_ONLY
         }
 
         val main = IcomCivProtocol.buildIc820BandAccessCommand(main = true)
@@ -722,11 +722,11 @@ class Ic705Controller(
         if (updateTx) ic820LastTxHz = txHz
         ic820FastCycles++
         ic820PairReady = true
-        diagnose("pair/ready",
+        diagnose("pair/ack",
             "mode=${if (ic820FastSubAccess) "fast-sub-access" else "fast-exchange"} " +
                 "rxUpdated=$updateRx txUpdated=$updateTx targetMainTx=$txHz targetSubRx=$rxHz " +
                 "durationMs=${(System.nanoTime() - startedNanos) / 1_000_000L}")
-        return FrequencyPairResult.APPLIED
+        return FrequencyPairResult.ACK_ONLY
     }
 
     /**
@@ -1049,7 +1049,11 @@ class Ic705Controller(
         }
         if (variant == IcomCivVariant.IC820) {
             if (ic820Band(frequencyHz) == null) return@withContext false
-            return@withContext setTrackingFrequencies(frequencyHz, null) == FrequencyPairResult.APPLIED
+            return@withContext when (setTrackingFrequencies(frequencyHz, null)) {
+                FrequencyPairResult.APPLIED -> true
+                FrequencyPairResult.ACK_ONLY -> readTrackingFrequencies()?.rxHz == frequencyHz
+                else -> false
+            }
         }
         if (usesManualVfoSelection) {
             return@withContext ioMutex.withLock {
@@ -1216,6 +1220,15 @@ class Ic705Controller(
         if (wasUnsynchronized && !emergencyStop && !resyncLegacyLocked()) return false
         val exchange = variant == IcomCivVariant.IC820 &&
             echoed.contentEquals(addressCommand(IcomCivProtocol.buildIc820MainSubExchangeCommand()))
+        // MAIN queries and the late-reply fence may have consumed the window since admission.
+        // A mandatory swap back runs under Ft4CatBudget.cleanup and must always be attempted.
+        if (exchange) {
+            val remaining = currentCoroutineContext()[Ft4CatBudget]?.remainingMillis()
+            if (remaining != null && remaining < IC820_EXCHANGE_BUDGET_MS) {
+                diagnose("pair/deferred", "B0 not started remainingMs=$remaining")
+                throw Ft4CatWindowExpired()
+            }
+        }
         if (variant == IcomCivVariant.IC820 &&
             (echoed.getOrNull(4) in listOf(0x05.toByte(), 0x06.toByte()) ||
                 echoed.getOrNull(4) == 0x07.toByte() &&
@@ -1760,6 +1773,7 @@ class Ic705Controller(
     }
 
     private companion object {
+        const val IC820_EXCHANGE_BUDGET_MS = 850L
         val IC910_MODES = setOf("LSB", "USB", "CW", "FM")
         const val PTT_OFF_TIMEOUT_MS = 1_500L
         const val DUPLEX_OFF_TIMEOUT_MS = 1_500L

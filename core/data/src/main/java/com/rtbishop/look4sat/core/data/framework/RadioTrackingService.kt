@@ -1011,8 +1011,9 @@ class RadioTrackingService(
 
             val split = current.splitMode
             val receiverModel = if (split) control.radioModel else control.forRxEndpoint().radioModel
-            fun matches(radio: IRadioController, model: String, target: Long, observed: Long?, receive: Boolean = false): Boolean {
-                val result = RadioTuning.evaluate(model, radio.quantizeTrackingFrequency(target), observed, true)
+            fun matches(radio: IRadioController, model: String, target: Long, observed: Long?, receive: Boolean = false,
+                        acknowledged: Boolean = true): Boolean {
+                val result = RadioTuning.evaluate(model, radio.quantizeTrackingFrequency(target), observed, acknowledged)
                 _state.update { if (receive) it.copy(rxTuning = result, rxFrequencyHz = result.observedHz)
                     else it.copy(txTuning = result, txFrequencyHz = result.observedHz) }
                 return result.confirmed
@@ -1022,6 +1023,15 @@ class RadioTrackingService(
             val targets = position.frequencyPlan.targets(nominal, rxBase, calculatorPair)
             val requestedFrequency = checkNotNull(targets.txHz)
             val requestedRx = targets.rxHz
+            val receiver = if (split) controller else rxController?.takeIf { it.isConnected }
+            val tuneRx = catBudget != null && requestedRx != null && receiver?.supportsFrequencyControl == true
+            // A failed or cancelled transaction must not inherit confirmation from the previous slot.
+            val pendingTx = RadioTuning(controller.quantizeTrackingFrequency(requestedFrequency), null, TuningEvidence.UNKNOWN)
+            val pendingRx = if (split && requestedRx != null)
+                RadioTuning(controller.quantizeTrackingFrequency(requestedRx), null, TuningEvidence.UNKNOWN)
+            else null
+            _state.update { it.copy(txTuning = pendingTx, txFrequencyHz = null,
+                rxTuning = pendingRx ?: it.rxTuning, rxFrequencyHz = if (pendingRx == null) it.rxFrequencyHz else null) }
             val nativePair = split && controller.supportsAtomicPair && requestedRx != null &&
                 (control.radioModel == RadioControlSettings.MODEL_ICOM_IC820 ||
                     control.radioModel == RadioControlSettings.MODEL_ICOM_IC910 ||
@@ -1033,50 +1043,64 @@ class RadioTrackingService(
                     ?: throw Ft4CatWindowExpired()
             } else null
             val frequencySet = if (nativePair) {
-                if (catBudget != null) verifiedPair != null else
-                    controller.setTrackingFrequencies(checkNotNull(requestedRx), requestedFrequency) == FrequencyPairResult.APPLIED
+                if (catBudget != null) verifiedPair != null
+                else if (control.radioModel == RadioControlSettings.MODEL_ICOM_IC820)
+                    controller.tuneAndReadTrackingFrequencies(checkNotNull(requestedRx), requestedFrequency) != null
+                else controller.setTrackingFrequencies(checkNotNull(requestedRx), requestedFrequency) == FrequencyPairResult.APPLIED
             } else if (split) {
                 controller.setTxVfoFrequency(requestedFrequency)
             } else {
                 controller.setFrequency(requestedFrequency)
             }
-            check(frequencySet) { "TX frequency command was not acknowledged" }
-            if (catBudget != null && requestedRx != null && !nativePair) {
-                val receiver = if (split) controller else rxController?.takeIf { it.isConnected }
-                if (receiver?.supportsFrequencyControl == true) {
-                    val applied = if (split) receiver.setWorkingFrequency(requestedRx) else receiver.setFrequency(requestedRx)
-                    check(applied) { "RX frequency command was not acknowledged" }
+            if (!frequencySet) {
+                if (!split && controller.isConnected) {
+                    matches(controller, control.radioModel, requestedFrequency, controller.readFrequencyAndMode()?.first,
+                        acknowledged = false)
+                }
+                error("TX frequency command was not acknowledged")
+            }
+            if (tuneRx && requestedRx != null && !nativePair && receiver != null) {
+                if (!split) {
+                    val pending = RadioTuning(receiver.quantizeTrackingFrequency(requestedRx), null, TuningEvidence.UNKNOWN)
+                    _state.update { it.copy(rxTuning = pending, rxFrequencyHz = null) }
+                }
+                val applied = if (split) receiver.setWorkingFrequency(requestedRx) else receiver.setFrequency(requestedRx)
+                if (!applied) {
+                    if (!split) {
+                        matches(controller, control.radioModel, requestedFrequency, controller.readFrequencyAndMode()?.first)
+                        if (receiver.isConnected) matches(receiver, receiverModel, requestedRx,
+                            receiver.readFrequencyAndMode()?.first, receive = true, acknowledged = false)
+                    }
+                    error("RX frequency command was not acknowledged")
                 }
             }
-            val readbackFrequency = if (catBudget != null && nativePair) {
-                val verified = verifiedPair
-                val expectedRx = checkNotNull(requestedRx)
-                check(verified != null && matches(controller, receiverModel, expectedRx, verified.rxHz, receive = true)) {
-                    "RX frequency pair readback did not match"
+            val effectiveFrequency = if (split) {
+                if (verifiedPair == null) {
+                    val modesConfirmed = if (catBudget == null) controller.setSplitModes(rxMode, txMode)
+                    else controller.prepareSplitModes(checkNotNull(rxMode), checkNotNull(txMode))
+                    check(modesConfirmed) { "Duplex mode readback did not match" }
                 }
-                verified.txHz
-            } else if (split) {
-                if (catBudget == null) {
-                    check(controller.setSplitModes(rxMode, txMode)) { "Duplex mode readback did not match" }
-                } else {
-                    check(controller.prepareSplitModes(checkNotNull(rxMode), checkNotNull(txMode))) {
-                        "Duplex mode readback did not match"
-                    }
-                    if (requestedRx != null) {
-                        check(matches(controller, receiverModel, requestedRx, controller.readWorkingFrequency(), receive = true)) {
-                            "RX frequency changed during mode verification"
-                        }
-                    }
-                }
-                controller.readTxVfoFrequency()
+                val rxConfirmed = if (requestedRx != null && catBudget != null) {
+                    val actualRx = if (verifiedPair != null) verifiedPair.rxHz else controller.readWorkingFrequency()
+                    matches(controller, receiverModel, requestedRx, actualRx, receive = true)
+                } else true
+                val actualTx = if (verifiedPair != null) verifiedPair.txHz else controller.readTxVfoFrequency()
+                val txConfirmed = matches(controller, control.radioModel, requestedFrequency, actualTx)
+                check(rxConfirmed) { "RX frequency changed during mode verification" }
+                check(txConfirmed) { "TX frequency readback did not match" }
+                checkNotNull(actualTx)
             } else {
                 val initial = if (catBudget != null) controller.readFrequencyAndMode() else null
                 val readback = if (initial != null && initial.second == txMode) initial else {
-                    check(controller.setMode(checkNotNull(txMode))) { "TX mode command was not acknowledged" }
+                    if (!controller.setMode(checkNotNull(txMode))) {
+                        matches(controller, control.radioModel, requestedFrequency, controller.readFrequencyAndMode()?.first)
+                        error("TX mode command was not acknowledged")
+                    }
                     controller.readFrequencyAndMode()
                 }
+                val txConfirmed = matches(controller, control.radioModel, requestedFrequency, readback?.first)
                 check(readback?.second == txMode) { "TX mode readback did not match" }
-                rxController?.takeIf { it.isConnected }?.let { receiver ->
+                if (receiver != null) {
                     val initialRx = if (catBudget != null) receiver.readFrequencyAndMode() else null
                     val readbackRx = if (initialRx != null && initialRx.second == rxMode) initialRx else {
                         if (receiver.supportsFrequencyControl) {
@@ -1084,16 +1108,13 @@ class RadioTrackingService(
                         }
                         receiver.readFrequencyAndMode()
                     }
-                    check(readbackRx != null && readbackRx.second == rxMode) { "RX mode readback did not match" }
-                    if (catBudget != null && requestedRx != null && receiver.supportsFrequencyControl) {
-                        check(matches(receiver, receiverModel, requestedRx, readbackRx.first, receive = true)) { "RX frequency readback did not match" }
+                    if (tuneRx && requestedRx != null) {
+                        check(matches(receiver, receiverModel, requestedRx, readbackRx?.first, receive = true)) { "RX frequency readback did not match" }
                     }
+                    check(readbackRx != null && readbackRx.second == rxMode) { "RX mode readback did not match" }
                 }
+                check(txConfirmed) { "TX frequency readback did not match" }
                 readback.first
-            }
-            val effectiveFrequency = checkNotNull(readbackFrequency) { "TX frequency readback was unavailable" }
-            check(matches(controller, control.radioModel, requestedFrequency, effectiveFrequency)) {
-                "TX frequency readback did not match"
             }
             val profile = radioProfile(settingsRepo.radioControlSettings.value.radioModel)
             if (profile.capabilities.dataMode) {
@@ -2388,10 +2409,16 @@ class RadioTrackingService(
                             val trackingTx = desiredTx.takeUnless { ic820ReceiveFirst }
                             val result = tunePresetHalfDuplex(tx,
                                 controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820, desiredRx, trackingTx)
-                            if (!result.success) { observedTx = null; observedRx = null }
+                            if (!result.success || result.ackOnly) { observedTx = null; observedRx = null }
+                            if (result.ackOnly) {
+                                // Filter echoes against commanded values, but only anchor dial offsets to a readback.
+                                lastSetRx = desiredRx
+                                if (trackingTx != null) lastSetTx = trackingTx
+                            }
                             fun presetEvidence(target: Long, actual: Long?) = RadioTuning(
                                 tx.quantizeTrackingFrequency(target), actual, when {
                                     !result.success -> TuningEvidence.UNKNOWN
+                                    result.ackOnly -> TuningEvidence.ACK_ONLY
                                     actual == null -> TuningEvidence.HELD
                                     else -> TuningEvidence.CONFIRMED
                                 })

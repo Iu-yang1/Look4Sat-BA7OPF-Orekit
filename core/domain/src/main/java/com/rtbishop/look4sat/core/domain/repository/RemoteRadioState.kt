@@ -1,6 +1,6 @@
 package com.rtbishop.look4sat.core.domain.repository
 
-enum class FrequencyPairResult { UNSUPPORTED, APPLIED, HELD, FAILED }
+enum class FrequencyPairResult { UNSUPPORTED, APPLIED, HELD, FAILED, ACK_ONLY }
 enum class RadioTransmitOwner { NONE, VOICE, CW, FT4 }
 enum class CwTransmitState { IDLE, QUEUED, SENDING, DONE, CANCELLED, FAILED }
 enum class NativeCwSaveState { IDLE, SAVING, SAVED, FAILED, REQUIRES_FIRMWARE }

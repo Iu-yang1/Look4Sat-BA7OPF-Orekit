@@ -24,6 +24,8 @@ import com.rtbishop.look4sat.core.domain.predict.OrbitalPass
 import com.rtbishop.look4sat.core.domain.repository.PttState
 import com.rtbishop.look4sat.core.domain.repository.RadioTrackingState
 import com.rtbishop.look4sat.core.domain.repository.RadioNotice
+import com.rtbishop.look4sat.core.domain.repository.RadioTuning
+import com.rtbishop.look4sat.core.domain.repository.TuningEvidence
 import com.rtbishop.look4sat.core.domain.repository.TrackingPhase
 
 @Immutable
@@ -176,20 +178,28 @@ fun DigitalRadioStatus(
     }
 }
 
+/** The arrow marks a requested frequency for which the radio has only acknowledged the write. */
+fun radioFrequencyDisplay(observedHz: Long?, tuning: RadioTuning?, nominalHz: Long? = null): String? = when {
+    observedHz != null -> formatFrequency(observedHz)
+    tuning?.evidence == TuningEvidence.ACK_ONLY -> "→ ${formatFrequency(tuning.targetHz)}"
+    tuning == null && nominalHz != null -> formatFrequency(nominalHz)
+    else -> null
+}
+
 @Composable
 private fun FrequencyStatus(state: DigitalRadioPanelState, showNominal: Boolean = true) {
     val radio = state.radio
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Ft4FrequencyRow(
             label = stringResource(R.string.ft4_tx_label),
-            frequencyHz = radio.txFrequencyHz ?: radio.nominalTxFrequencyHz,
+            frequencyDisplay = radioFrequencyDisplay(radio.txFrequencyHz, radio.txTuning, radio.nominalTxFrequencyHz),
             nominalHz = radio.nominalTxFrequencyHz.takeIf { showNominal },
             correctionHz = radio.txDopplerCorrectionHz,
             connected = radio.txConnected
         )
         Ft4FrequencyRow(
             label = stringResource(R.string.ft4_rx_label),
-            frequencyHz = radio.rxFrequencyHz ?: radio.nominalRxFrequencyHz,
+            frequencyDisplay = radioFrequencyDisplay(radio.rxFrequencyHz, radio.rxTuning, radio.nominalRxFrequencyHz),
             nominalHz = radio.nominalRxFrequencyHz.takeIf { showNominal },
             correctionHz = radio.rxDopplerCorrectionHz,
             connected = radio.rxConnected
@@ -200,7 +210,7 @@ private fun FrequencyStatus(state: DigitalRadioPanelState, showNominal: Boolean 
 @Composable
 private fun Ft4FrequencyRow(
     label: String,
-    frequencyHz: Long?,
+    frequencyDisplay: String?,
     nominalHz: Long?,
     correctionHz: Long?,
     connected: Boolean
@@ -214,7 +224,7 @@ private fun Ft4FrequencyRow(
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
             Text(
-                text = frequencyHz?.let(::formatFrequency) ?: stringResource(R.string.radar_no_link),
+                text = frequencyDisplay ?: stringResource(R.string.radar_no_link),
                 color = MaterialTheme.colorScheme.primary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,

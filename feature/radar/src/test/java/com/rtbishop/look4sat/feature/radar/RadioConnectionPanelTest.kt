@@ -9,6 +9,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.rtbishop.look4sat.core.domain.model.MissingRadio
 import com.rtbishop.look4sat.core.domain.repository.RadioNotice
+import com.rtbishop.look4sat.core.domain.repository.RadioTuning
+import com.rtbishop.look4sat.core.domain.repository.TuningEvidence
+import com.rtbishop.look4sat.core.presentation.formatFrequency
+import com.rtbishop.look4sat.core.presentation.radioFrequencyDisplay
 import com.rtbishop.look4sat.core.presentation.MainTheme
 import com.rtbishop.look4sat.core.presentation.RadioNoticeText
 import com.rtbishop.look4sat.core.presentation.RadioRetryRow
@@ -25,6 +29,16 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "en-w411dp-h891dp-port")
 class RadioConnectionPanelTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun nominalAndAcknowledgedTargetsNeverReplaceMissingReadbacks() {
+        val nominal = 145_900_000L
+        val target = nominal + 540L
+        val pending = RadioTuning(target, null, TuningEvidence.ACK_ONLY)
+        assertEquals(formatFrequency(nominal), radioFrequencyDisplay(null, null, nominal))
+        assertEquals("→ ${formatFrequency(target)}", radioFrequencyDisplay(null, pending, nominal))
+        assertEquals(null, radioFrequencyDisplay(null, pending.copy(evidence = TuningEvidence.UNKNOWN), nominal))
+        assertEquals(formatFrequency(target - 10L), radioFrequencyDisplay(target - 10L, pending, nominal))
+    }
 
     @Test fun missingPeerCanOnlyRetryWhileIdleAndKeepsTheHealthyRoleVisible() {
         val enabled = mutableStateOf(false)

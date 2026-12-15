@@ -15,6 +15,7 @@ import com.rtbishop.look4sat.core.domain.repository.FrequencyPairResult
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -186,6 +187,48 @@ class Ic705ControllerTest {
         assertEquals(145_900_000L, pair.txHz)
         assertFalse(link.payloads.contains("07:B0"))
         assertEquals("03", link.payloads.last()) // Final MAIN read after SUB access is restored.
+        radio.disconnect()
+    }
+
+    @Test fun ic820RechecksTimeBeforeExchangeButAlwaysCompletesAnActiveSwap() = runTest {
+        var now = 6_000L
+        val clock = com.rtbishop.look4sat.core.domain.time.SystemDisciplinedClock(
+            object : com.rtbishop.look4sat.core.domain.time.MonotonicTimeSource {
+                override fun elapsedRealtimeNanos() = now * 1_000_000L
+                override fun wallClockMillis() = now
+            })
+        val base = ScriptedCivTransport(civAddress = 0x42, trackFrequencyWrites = true,
+            ic820BandAccess = true, rejectDirectSubAccess = true,
+            initialMainFrequency = 145_900_000L, initialSubFrequency = 435_100_000L)
+        var delayOn = ""
+        val link = TimedRadioTransport(object : RadioTransport by base {
+            override suspend fun write(bytes: ByteArray): Boolean {
+                val written = base.write(bytes)
+                if (delayOn.isNotEmpty() && base.payloads.last() == delayOn) {
+                    now += 600L
+                    delayOn = ""
+                }
+                return written
+            }
+        })
+        val radio = Ic705Controller(null, "USB", 0x42, link, IcomCivVariant.IC820)
+        assertTrue(radio.connect())
+        assertTrue(radio.prepareSatelliteBands(435_100_000L, 145_900_000L))
+        suspend fun tune() = kotlinx.coroutines.withContext(Ft4CatBudget(
+            com.rtbishop.look4sat.core.domain.ft4.Ft4CatWindow.following(now), clock)) {
+            radio.tuneAndReadTrackingFrequencies(435_100_080L, 145_900_000L)
+        }
+        base.payloads.clear()
+        delayOn = "03"
+        assertTrue(runCatching { tune() }.exceptionOrNull() is Ft4CatWindowExpired)
+        assertFalse(base.payloads.contains("07:B0"))
+        assertTrue(radio.isConnected)
+        now = 13_500L
+        base.payloads.clear()
+        delayOn = "07:B0"
+        assertNotNull(tune())
+        assertEquals(2, base.payloads.count { it == "07:B0" })
+        assertEquals("03", base.payloads.last())
         radio.disconnect()
     }
 
@@ -754,7 +797,7 @@ class Ic705ControllerTest {
         assertEquals(145_963_830L, radio.readTxVfoFrequency())
         assertEquals(435_613_490L, radio.readWorkingFrequency())
         transport.payloads.clear()
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_613_570L, 145_963_910L))
         assertEquals(4, transport.payloads.size)
         assertFalse(transport.payloads.contains("07:B0"))
@@ -775,17 +818,24 @@ class Ic705ControllerTest {
         assertEquals(FrequencyPairResult.APPLIED,
             radio.setTrackingFrequencies(435_100_000L, 145_900_000L))
         transport.payloads.clear()
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_100_080L, 145_900_080L))
         assertEquals(listOf("07:D0", "05:80:00:10:35:04", "07:D1",
             "05:80:00:90:45:01"), transport.payloads)
         transport.payloads.clear()
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_100_080L, 145_900_080L))
         assertTrue(transport.payloads.isEmpty()) // Identical target produces no CAT traffic.
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_100_081L, 145_900_081L))
         assertEquals(4, transport.payloads.size) // A 1 Hz Doppler change is immediately applied.
+        val pending = tunePresetHalfDuplex(radio, true, 435_100_081L, 145_900_081L)
+        assertTrue(pending.ackOnly)
+        assertNull(pending.rxHz)
+        assertNull(pending.txHz)
+        assertNotNull(radio.readTrackingFrequencies())
+        assertEquals(FrequencyPairResult.APPLIED,
+            radio.setTrackingFrequencies(435_100_081L, 145_900_081L))
         radio.disconnect()
     }
 
@@ -840,7 +890,7 @@ class Ic705ControllerTest {
         assertEquals(FrequencyPairResult.APPLIED,
             radio.setTrackingFrequencies(435_100_000L, null))
         transport.payloads.clear()
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_100_020L, null))
         assertEquals(listOf("07:B0", "07:D1", "05:20:00:10:35:04",
             "07:B0", "07:D1"), transport.payloads)
@@ -861,7 +911,7 @@ class Ic705ControllerTest {
         assertEquals(FrequencyPairResult.APPLIED,
             radio.setTrackingFrequencies(435_100_000L, 145_900_000L))
         transport.payloads.clear()
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_100_080L, 145_900_080L))
         assertEquals(listOf("07:B0", "07:D1", "05:80:00:10:35:04",
             "07:B0", "07:D1", "05:80:00:90:45:01"), transport.payloads)
@@ -910,11 +960,11 @@ class Ic705ControllerTest {
         assertEquals(FrequencyPairResult.APPLIED,
             radio.setTrackingFrequencies(435_100_000L, 145_900_000L))
         for (n in 1..16) {
-            assertEquals(FrequencyPairResult.APPLIED,
+            assertEquals(FrequencyPairResult.ACK_ONLY,
                 radio.setTrackingFrequencies(435_100_000L + n * 80, 145_900_000L + n * 80))
         }
         transport.payloads.clear()
-        assertEquals(FrequencyPairResult.APPLIED,
+        assertEquals(FrequencyPairResult.ACK_ONLY,
             radio.setTrackingFrequencies(435_101_360L, 145_901_360L))
         assertEquals(2, transport.payloads.count { it == "03" })
         assertFalse(transport.payloads.contains("07:B0"))

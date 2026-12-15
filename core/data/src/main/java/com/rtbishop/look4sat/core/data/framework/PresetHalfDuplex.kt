@@ -7,7 +7,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
-internal data class PresetTuningResult(val rxHz: Long? = null, val txHz: Long? = null, val success: Boolean = true)
+internal data class PresetTuningResult(
+    val rxHz: Long? = null, val txHz: Long? = null, val success: Boolean = true, val ackOnly: Boolean = false
+)
 
 /** Legacy Yaesu CAT cannot address an inactive VFO. Never blindly toggle an unknown A/B state. */
 internal fun presetHalfDuplexLeg(observed: Long, rxHz: Long?, txHz: Long?): Boolean? {
@@ -49,6 +51,7 @@ internal suspend fun tunePresetHalfDuplex(
     if (radio.supportsAtomicPair && rxHz != null) {
         return when (radio.setTrackingFrequencies(rxHz, txHz)) {
             FrequencyPairResult.APPLIED -> PresetTuningResult(rxHz, txHz)
+            FrequencyPairResult.ACK_ONLY -> PresetTuningResult(ackOnly = true)
             FrequencyPairResult.HELD -> PresetTuningResult()
             else -> PresetTuningResult(success = false)
         }
