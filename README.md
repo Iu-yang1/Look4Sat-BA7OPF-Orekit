@@ -18,7 +18,7 @@
     <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 7.0 or later" />
   </p>
   <p>
-    <a href="https://www.orekit.org/"><img src="https://img.shields.io/badge/Orbit%20engine-Orekit%2013.1.4-345F87" alt="Orekit 13.1.4" /></a>
+    <a href="https://www.orekit.org/"><img src="https://img.shields.io/badge/Orbit%20engine-Orekit%2013.1.10-345F87" alt="Orekit 13.1.10" /></a>
     <img src="https://img.shields.io/badge/Digital%20modes-FT4%20%2F%20JTTY-345F87" alt="FT4 and JTTY" />
     <img src="https://img.shields.io/badge/Station%20control-CAT%20%2F%20Rotator-345F87" alt="Radio and rotator control" />
   </p>
@@ -52,7 +52,7 @@ BA7OPF Orekit Edition — satellite operation, prediction and station management
 
 ### Orekit orbital and astronomical engine
 
-- Calculate satellite orbits on-device using **[Orekit](https://www.orekit.org/) 13.1.4**, including SGP4/SDP4 propagation of TLE-compatible orbital elements.
+- Calculate satellite orbits on-device using **[Orekit](https://www.orekit.org/) 13.1.10**, including SGP4/SDP4 propagation of TLE-compatible orbital elements.
 - Use the IERS 2010 terrestrial reference frame, WGS84 Earth geometry, Earth orientation parameters (EOP), and consistent time-scale and reference-frame transformations.
 - Calculate azimuth, elevation, slant range, range rate, ground tracks, footprints and Doppler-corrected frequencies from the propagated state.
 - **NASA ISS OEM hybrid prediction:** consume NASA's CCSDS Orbit Ephemeris Message (OEM) for the ISS in the geocentric EME2000/J2000 frame. Use bounded OEM interpolation within valid ephemeris intervals and fall back to SGP4 outside them.

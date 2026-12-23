@@ -28,7 +28,7 @@ internal class OrekitRuntime(
     override val coverageEndMillis = metadata.end
     override val eopEndMillis = metadata.eopEnd
     val builtIn = metadata.builtIn
-    val cacheIdentity = directory.name + ":" + metadata.version + ":" +
+    val cacheIdentity = com.rtbishop.look4sat.core.data.BuildConfig.OREKIT_VERSION + ":" + directory.name + ":" + metadata.version + ":" +
         metadata.files.joinToString(";") { "${it.name}:${it.sha256}" }
     val context = LazyLoadedDataContext().apply {
         val crawler = DirectoryCrawler(directory)

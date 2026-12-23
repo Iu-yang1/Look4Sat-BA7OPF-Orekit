@@ -41,6 +41,27 @@ class AwardCalculatorTest {
         qsos.groupBy { "OL62" } // all share one grid for award-math tests
 
     @Test
+    fun `explicit no DXCC never falls back and Jordan is not Japan`() {
+        val unknown = qso("JA1ABC", dxcc = 0, state = "13")
+        val jordan = qso("JY1ABC", state = "13")
+        assertEquals(null, AwardCalculator.awardKey(AwardType.DXCC, unknown))
+        assertEquals("342", AwardCalculator.awardKey(AwardType.DXCC, jordan))
+        assertEquals(null, AwardCalculator.awardKey(AwardType.WAJA, jordan))
+    }
+
+    @Test
+    fun `DC credits Maryland and eQSL alone does not credit ARRL awards`() {
+        val washington = qso("W3ABC", dxcc = 291, state = "DC")
+        val eqsl = washington.copy(arrlEligible = false, cqz = 5)
+        assertEquals("MD", AwardCalculator.awardKey(AwardType.WAS, washington))
+        assertEquals(null, AwardCalculator.awardKey(AwardType.WAS, eqsl))
+        assertEquals(null, AwardCalculator.awardKey(AwardType.DXCC, eqsl))
+        val progress = AwardCalculator.calculate(byGrid(eqsl)).associateBy { it.type }
+        assertEquals(0, progress.getValue(AwardType.VUCC).count)
+        assertEquals(25, progress.getValue(AwardType.WAZ).target)
+    }
+
+    @Test
     fun `vucc counts distinct grid keys`() {
         val qsos = mapOf(
             "OL62" to listOf(qso("BG7XYZ")),
@@ -94,6 +115,35 @@ class AwardCalculatorTest {
         val progress = AwardCalculator.calculate(byGrid(*all.toTypedArray())).first { it.type == AwardType.DXCC }
         assertEquals(4, progress.count)
         assertTrue(progress.workedKeys.containsAll(setOf("339", "318", "321", "152")))
+    }
+
+    @Test
+    fun `dxcc separates Alaska Hawaii and mainland when numeric codes are missing`() {
+        val hawaii = qso("WH6WR", state = "HI").copy(country = "Hawaii")
+        val alaska = qso("KL7AA", state = "AK").copy(country = "Alaska")
+        val mainland = qso("W1ABC", state = "MA").copy(country = "United States of America")
+        val store = mapOf("BL11" to listOf(hawaii), "BP51" to listOf(alaska), "FN42" to listOf(mainland))
+        assertEquals(setOf("6", "110", "291"), AwardCalculator.calculate(store)
+            .first { it.type == AwardType.DXCC }.workedKeys)
+        assertEquals(listOf(hawaii), AwardCalculator.regionQsos(store, AwardType.DXCC, "110"))
+        assertEquals("6", AwardCalculator.awardKey(AwardType.DXCC, alaska.copy(country = null)))
+        assertEquals("110", AwardCalculator.awardKey(AwardType.DXCC, hawaii.copy(state = null)))
+    }
+
+    @Test
+    fun `dxcc honors explicit codes and leaves ambiguous regional calls unresolved`() {
+        assertEquals("291", AwardCalculator.awardKey(AwardType.DXCC, qso("WH6WR", dxcc = 291, state = "HI")))
+        assertEquals("138", AwardCalculator.awardKey(AwardType.DXCC, qso("KH7K", dxcc = 138, state = "HI")))
+        val unresolved = listOf(
+            qso("WH6WR"),
+            qso("WH6WR/KL7", state = "HI"),
+            qso("KH7K", state = "HI"),
+            qso("KH2ABC", state = "HI"),
+            qso("W1ABC", state = "HI"),
+            qso("K1ABC/KH6"),
+            qso("KL7AA", state = "AK").copy(country = "Hawaii")
+        )
+        for (row in unresolved) assertEquals(row.call, null, AwardCalculator.awardKey(AwardType.DXCC, row))
     }
 
     @Test
@@ -324,7 +374,7 @@ class AwardCalculatorTest {
         assertEquals(34, progress.first { it.type == AwardType.WAPC }.target)
         assertEquals(47, progress.first { it.type == AwardType.WAJA }.target)
         assertEquals(38, progress.first { it.type == AwardType.WAIPA }.target)
-        assertEquals(40, progress.first { it.type == AwardType.WAZ }.target)
+        assertEquals(25, progress.first { it.type == AwardType.WAZ }.target)
         assertEquals(50, progress.first { it.type == AwardType.WAS }.target)
     }
 

@@ -20,10 +20,12 @@ internal data class RadarCountdown(val time: String, val phase: RadarPassPhase) 
 
 /** One clock for the AOS/LOS header, countdown and pass-state decision. */
 internal fun radarCountdown(
-    continuousVisibility: Boolean, aosTime: Long, losTime: Long, now: Long
+    continuousVisibility: Boolean, aosTime: Long, losTime: Long, now: Long,
+    hasAos: Boolean = true, hasLos: Boolean = true
 ): RadarCountdown = when {
-    now < aosTime -> RadarCountdown((aosTime - now).toTimerString(), RadarPassPhase.UPCOMING)
-    now >= losTime -> RadarCountdown("00:00:00", RadarPassPhase.ENDED)
-    continuousVisibility -> RadarCountdown("00:00:00", RadarPassPhase.CONTINUOUS)
+    hasAos && now < aosTime -> RadarCountdown((aosTime - now).toTimerString(), RadarPassPhase.UPCOMING)
+    (hasLos || continuousVisibility) && now >= losTime -> RadarCountdown("00:00:00", RadarPassPhase.ENDED)
+    continuousVisibility -> RadarCountdown("—", RadarPassPhase.CONTINUOUS)
+    !hasLos -> RadarCountdown("—", RadarPassPhase.IN_PROGRESS)
     else -> RadarCountdown((losTime - now).toTimerString(), RadarPassPhase.IN_PROGRESS)
 }

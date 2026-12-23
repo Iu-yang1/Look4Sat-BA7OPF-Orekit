@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cw_save_to_radio">儲存至電台</string>
     <string name="cw_save_upgrade">請更新電台韌體，以直接儲存 CW 參數。</string>

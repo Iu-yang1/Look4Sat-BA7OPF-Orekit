@@ -23,11 +23,13 @@ import androidx.lifecycle.viewModelScope
 import com.rtbishop.look4sat.core.domain.predict.GeoPos
 import com.rtbishop.look4sat.core.domain.predict.OrbitalObject
 import com.rtbishop.look4sat.core.domain.predict.OrbitalPass
+import com.rtbishop.look4sat.core.domain.predict.HorizonWindow
+import com.rtbishop.look4sat.core.domain.predict.HorizonIntersection
+import com.rtbishop.look4sat.core.domain.predict.intersectStationHorizons
 import com.rtbishop.look4sat.core.domain.repository.IMainContainer
 import com.rtbishop.look4sat.core.domain.repository.ISatelliteRepo
 import com.rtbishop.look4sat.core.domain.repository.ISettingsRepo
 import com.rtbishop.look4sat.core.domain.repository.MutualPassData
-import com.rtbishop.look4sat.core.domain.repository.TrackSampleData
 import com.rtbishop.look4sat.core.domain.source.Sources
 import com.rtbishop.look4sat.core.domain.utility.positionToQth
 import com.rtbishop.look4sat.core.domain.utility.qthToPosition
@@ -292,28 +294,7 @@ class MutualViewModel(
                     catNum = pass.catNum,
                     aosTime = pass.startTime,
                     stationBGrid = normalized,
-                    mutualPassData = MutualPassData(
-                        samples = pass.elevationSamples,
-                        trackSamples = pass.trackSamples.map { sample ->
-                            TrackSampleData(
-                                time = sample.time,
-                                azimuthA = sample.azimuthA,
-                                elevationA = sample.elevationA,
-                                azimuthB = sample.azimuthB,
-                                elevationB = sample.elevationB
-                            )
-                        },
-                        startTime = pass.startTime,
-                        endTime = pass.endTime,
-                        maxElev = maxOf(pass.maxElevationA, pass.maxElevationB, 10.0),
-                        labelA = "你",
-                        labelB = "友台",
-                        stationBGrid = normalized,
-                        stationBLatitude = target.latitude,
-                        stationBLongitude = target.longitude,
-                        stationALatitude = settingsRepo.stationPosition.value.latitude,
-                        stationALongitude = settingsRepo.stationPosition.value.longitude
-                    )
+                    mutualPassData = pass.toRadarData(labelA = "你", labelB = "友台")
                 )
             }
             onComplete(selection)
@@ -371,8 +352,9 @@ class MutualViewModel(
         val state = _uiState.value
 
         // Resolve positions from lat/lon or grid
-        var posA = resolvePosition(state.stationALat, state.stationALon, state.stationAGrid)
-        var posB = resolvePosition(state.stationBLat, state.stationBLon, state.stationBGrid)
+        val posA = if (radarPass != null) settingsRepo.stationPosition.value
+            else resolvePosition(state.stationALat, state.stationALon)
+        val posB = resolvePosition(state.stationBLat, state.stationBLon)
 
         if (state.stationAGridInvalid || state.stationBGridInvalid || posA == null || posB == null) {
             _uiState.update { it.copy(isCalculating = false, errorMessage = "Please enter valid coordinates or a Maidenhead grid (4/6/8 chars)") }
@@ -447,7 +429,7 @@ class MutualViewModel(
 
             val results = try {
                 withContext(computeDispatcher) {
-                    findMutualPasses(filteredSatellites, posA, posB, minElevA, minElevB, time, hours, hoursBefore) { partial ->
+                    findMutualPasses(filteredSatellites, posA, posB, state.stationBGrid, minElevA, minElevB, time, hours, hoursBefore) { partial ->
                         withContext(Dispatchers.Main.immediate) {
                             if (generation == queryGeneration) _uiState.update {
                                 it.copy(mutualPasses = partial.sortedBy(MutualPass::startTime),
@@ -495,7 +477,7 @@ class MutualViewModel(
      * of silently snapping back to the six-character Maidenhead centre.
      * Invalid coordinates must not fall back to a stale grid value.
      */
-    private fun resolvePosition(latText: String, lonText: String, gridText: String): GeoPos? {
+    private fun resolvePosition(latText: String, lonText: String): GeoPos? {
         val lat = latText.toDoubleOrNull() ?: return null
         val lon = lonText.toDoubleOrNull() ?: return null
         if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
@@ -504,7 +486,7 @@ class MutualViewModel(
 
     private suspend fun findMutualPasses(
         satellites: List<OrbitalObject>,
-        posA: GeoPos, posB: GeoPos,
+        posA: GeoPos, posB: GeoPos, stationBGrid: String,
         minElevADeg: Double, minElevBDeg: Double,
         time: Long, hours: Int, hoursBefore: Int,
         onProgress: suspend (List<MutualPass>) -> Unit
@@ -517,7 +499,7 @@ class MutualViewModel(
         val endTime = time + (hoursBefore + hours) * 60L * 60L * 1000L
         val sampleInterval = 5_000L
         return findMutualPassesIndependently(
-            satellites, posA, posB, minElevADeg, minElevBDeg,
+            satellites, posA, posB, stationBGrid, minElevADeg, minElevBDeg,
             time, endTime, sampleInterval, onProgress
         )
     }
@@ -525,7 +507,7 @@ class MutualViewModel(
     /** Independent pass search, unaffected by the main Passes page's filters. */
     private suspend fun findMutualPassesIndependently(
         satellites: List<OrbitalObject>,
-        posA: GeoPos, posB: GeoPos,
+        posA: GeoPos, posB: GeoPos, stationBGrid: String,
         minElevADeg: Double, minElevBDeg: Double,
         time: Long, endTime: Long, sampleInterval: Long,
         onProgress: suspend (List<MutualPass>) -> Unit
@@ -537,7 +519,7 @@ class MutualViewModel(
         satellites.map { sat ->
             async {
                 permits.withPermit {
-                    findSatelliteMutualPasses(sat, posA, posB, minElevADeg, minElevBDeg,
+                    findSatelliteMutualPasses(sat, posA, posB, stationBGrid, minElevADeg, minElevBDeg,
                         time, endTime, sampleInterval).also { windows ->
                         publication.lock()
                         try {
@@ -555,7 +537,7 @@ class MutualViewModel(
     }
 
     private suspend fun findSatelliteMutualPasses(
-        sat: OrbitalObject, posA: GeoPos, posB: GeoPos,
+        sat: OrbitalObject, posA: GeoPos, posB: GeoPos, stationBGrid: String,
         minElevADeg: Double, minElevBDeg: Double,
         time: Long, endTime: Long, sampleInterval: Long
     ): List<MutualPass> {
@@ -567,19 +549,10 @@ class MutualViewModel(
         val searchStart = maxOf(time - margin, sat.snapshot?.coverageStartMillis ?: Long.MIN_VALUE)
         val searchEnd = minOf(endTime + margin, sat.snapshot?.coverageEndMillis?.minus(1) ?: Long.MAX_VALUE)
         val (windowsA, windowsB) = satelliteRepo.orbit.passes(sat, listOf(posA, posB), searchStart, searchEnd)
-        var indexA = 0
-        var indexB = 0
-        while (indexA < windowsA.size && indexB < windowsB.size) {
+        fun OrbitalPass.window() = HorizonWindow(aosTime, losTime, hasAos, hasLos)
+        for (horizons in intersectStationHorizons(windowsA.map { it.window() }, windowsB.map { it.window() }, time, endTime)) {
             context.ensureActive()
-            val a = windowsA[indexA]
-            val b = windowsB[indexB]
-            val start = maxOf(a.aosTime, b.aosTime)
-            val end = minOf(a.losTime, b.losTime)
-            if (end > start && end > time && start < endTime) {
-                sampleMutualPass(session, posA, posB, start, end,
-                    minElevADeg, minElevBDeg, sampleInterval)?.let(results::add)
-            }
-            if (a.losTime <= b.losTime) indexA++ else indexB++
+            sampleMutualPass(session, posA, posB, stationBGrid, horizons, minElevADeg, minElevBDeg, sampleInterval)?.let(results::add)
         }
         return results
     }
@@ -587,10 +560,12 @@ class MutualViewModel(
     /** Sample elevation/azimuth data for one mutual pass window. */
     private suspend fun sampleMutualPass(
         session: com.rtbishop.look4sat.core.domain.astro.IOrbitSession, posA: GeoPos, posB: GeoPos,
-        refinedAos: Long, refinedLos: Long,
+        stationBGrid: String, horizons: HorizonIntersection,
         minElevADeg: Double, minElevBDeg: Double,
         sampleInterval: Long
     ): MutualPass? {
+        val refinedAos = horizons.common.start
+        val refinedLos = horizons.common.end
         val samples = mutableListOf<Pair<Long, Pair<Double, Double>>>()
         val tracks = mutableListOf<TrackSample>()
         var maxElevA = 0.0
@@ -633,7 +608,11 @@ class MutualViewModel(
                 maxElevationA = (maxElevA * 10).roundToInt() / 10.0,
                 maxElevationB = (maxElevB * 10).roundToInt() / 10.0,
                 elevationSamples = samples,
-                trackSamples = tracks
+                trackSamples = tracks,
+                stationA = posA,
+                stationB = posB,
+                stationBGrid = stationBGrid,
+                horizons = horizons
             )
         }
         return null

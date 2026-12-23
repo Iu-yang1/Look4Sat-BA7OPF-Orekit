@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "com.rtbishop.look4sat.core.data"
+    buildFeatures.buildConfig = true
     defaultConfig {
+        buildConfigField("String", "OREKIT_VERSION", "\"${libs.versions.orekit.get()}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     testOptions.unitTests.isReturnDefaultValues = true

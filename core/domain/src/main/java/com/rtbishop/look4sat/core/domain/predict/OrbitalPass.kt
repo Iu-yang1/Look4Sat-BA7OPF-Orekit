@@ -35,4 +35,7 @@ data class OrbitalPass(
     val catNum: Int = orbitalObject.data.catnum
     val name: String = if (hasDecayed) "${orbitalObject.data.name} (decayed?)" else orbitalObject.data.name
     val isDeepSpace: Boolean = orbitalObject.data.isDeepSpace
+    val hasAos: Boolean get() = !startClipped && !continuousVisibility
+    val hasLos: Boolean get() = !endClipped && !continuousVisibility
+    val isContinuous: Boolean get() = continuousVisibility
 }

@@ -18,7 +18,18 @@
 package com.rtbishop.look4sat.feature.radar
 
 import com.rtbishop.look4sat.core.domain.predict.GeoPos
+import com.rtbishop.look4sat.core.domain.predict.HorizonWindow
 import com.rtbishop.look4sat.core.domain.repository.MutualPassData
+
+/**
+ * New sessions carry the station's actual horizon window. A sample-only session
+ * can still draw its common track, but those bounds are not station events.
+ */
+internal fun matchedRadarHorizon(
+    stationWindow: HorizonWindow?, commonStart: Long, commonEnd: Long
+): HorizonWindow = stationWindow
+    ?.takeIf { it.start <= commonStart && it.end >= commonEnd }
+    ?: HorizonWindow(commonStart, commonEnd, hasRise = false, hasSet = false)
 
 /** Only the position inside this station's own above-horizon interval is live. */
 internal fun isWithinMatchedRadarWindow(time: Long, window: Pair<Long, Long>?): Boolean =
@@ -31,5 +42,5 @@ internal fun matchedRadarObserverPosition(session: MutualPassData, fallback: Geo
     if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
         return fallback
     }
-    return GeoPos(lat, lon)
+    return GeoPos(lat, lon, session.stationAAltitude)
 }

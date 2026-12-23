@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usb_driver">USB 驱动</string>
+    <string name="usb_driver_auto">自动识别</string>
+    <string name="usb_flow_control">串口流控</string>
+    <string name="usb_flow_none">无</string>
+</resources>

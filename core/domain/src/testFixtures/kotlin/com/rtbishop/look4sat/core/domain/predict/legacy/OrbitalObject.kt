@@ -47,6 +47,7 @@ abstract class OrbitalObject(val data: OrbitalData) {
     // Pre-allocated reusable vectors to avoid GC pressure in hot loops
     private val obsPos = Vector4()
     private val obsVel = Vector4()
+    private val elevationWorkspace = OrbitalPos()
     private val rangeVector = Vector4()
     private val rgvelVector = Vector4()
     private val squintVector = Vector4()
@@ -87,7 +88,7 @@ abstract class OrbitalObject(val data: OrbitalData) {
      * concurrently. See OrbitalObjectConcurrencyTest.
      */
     @Synchronized
-    fun getPosition(pos: GeoPos, time: Long): OrbitalPos {
+    open fun getPosition(pos: GeoPos, time: Long): OrbitalPos {
         orbitalPos = OrbitalPos()
         // Date/time at which the position and velocity were calculated
         julUTC = calcCurrentDaynum(time) + 2444238.5
@@ -97,14 +98,14 @@ abstract class OrbitalObject(val data: OrbitalData) {
         // Scale position and velocity vectors to km and km/sec
         convertSatState(position, velocity)
         // Calculate velocity of satellite
-        magnitude(velocity)
+        orbitalPos = orbitalPos.copy(velocityKmPerSecond = velocity.w)
         // Angles in rads, dist in km, vel in km/S. Calculate sat Az, El, Range and Range-rate.
         calculateObs(julUTC, position, velocity, pos, squintVector)
         calculateLatLonAlt(julUTC)
         orbitalPos.time = time
         orbitalPos.eclipsed = isEclipsed()
         orbitalPos.eclipseDepth = eclipseDepth
-        return orbitalPos.copy()
+        return orbitalPos
     }
 
     /**
@@ -113,7 +114,9 @@ abstract class OrbitalObject(val data: OrbitalData) {
      * horizon crossings.
      */
     @Synchronized
-    fun getElevation(pos: GeoPos, time: Long): Double {
+    open fun getElevation(pos: GeoPos, time: Long): Double {
+        // A previously returned position must never be rewritten by this scratch calculation.
+        orbitalPos = elevationWorkspace
         julUTC = calcCurrentDaynum(time) + 2444238.5
         val tsince = (julUTC - julEpoch) * MIN_PER_DAY
         calculateSDP4orSGP4(tsince)
@@ -128,17 +131,17 @@ abstract class OrbitalObject(val data: OrbitalData) {
      * Used when we need all fields (AOS/LOS refinement, track computation).
      */
     @Synchronized
-    fun getFullPosition(pos: GeoPos, time: Long): OrbitalPos {
+    open fun getFullPosition(pos: GeoPos, time: Long): OrbitalPos {
         orbitalPos = OrbitalPos()
         julUTC = calcCurrentDaynum(time) + 2444238.5
         val tsince = (julUTC - julEpoch) * MIN_PER_DAY
         calculateSDP4orSGP4(tsince)
         convertSatState(position, velocity)
-        magnitude(velocity)
+        orbitalPos = orbitalPos.copy(velocityKmPerSecond = velocity.w)
         calculateObs(julUTC, position, velocity, pos, squintVector)
         calculateLatLonAlt(julUTC)
         orbitalPos.time = time
-        return orbitalPos.copy()
+        return orbitalPos
     }
 
     /** Observer-independent SGP4/SDP4 state in TEME, in km and km/s. No mutable vectors escape. */

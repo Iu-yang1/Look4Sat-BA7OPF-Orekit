@@ -14,7 +14,7 @@ import java.security.MessageDigest
 
 /** Lossless cache of Orekit's parsed entries, not an alternative Earth-orientation model. */
 internal object OrekitEopCache {
-    private const val FORMAT = "orekit-13.1.4-eop-1"
+    private const val FORMAT = "orekit-eop-1"
     private const val FILE_NAME = "parsed-eop-v1.cache"
 
     fun read(directory: File, identity: String, utc: TimeScale): List<EOPEntry>? = try {

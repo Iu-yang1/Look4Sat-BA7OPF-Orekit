@@ -171,7 +171,6 @@ class SettingsViewModel(
                 _uiState.update {
                     it.copy(
                         dataSettings = it.dataSettings.copy(
-                            isUpdating = false,
                             entriesTotal = state.numberOfSatellites,
                             radiosTotal = state.numberOfRadios,
                             timestamp = state.updateTimestamp
@@ -1406,32 +1405,31 @@ class SettingsViewModel(
     // region Data update helpers — consolidated from 3 near-identical functions
 
     /**
-     * Common data update logic. Sets isUpdating=true, runs the suspending [block],
-     * and resets isUpdating=false on failure.
+     * A refresh with no usable data need not change the database state. End the
+     * loading indicator when the operation returns, not when that flow emits.
      */
     private fun runDataUpdate(block: suspend () -> Unit) = viewModelScope.launch {
+        if (_uiState.value.dataSettings.isUpdating) return@launch
+        _uiState.update { it.copy(dataSettings = it.dataSettings.copy(isUpdating = true)) }
         try {
-            _uiState.update {
-                it.copy(dataSettings = it.dataSettings.copy(isUpdating = true))
-            }
             block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
-            _uiState.update {
-                it.copy(dataSettings = it.dataSettings.copy(isUpdating = false))
-            }
             println(exception)
+        } finally {
+            _uiState.update { it.copy(dataSettings = it.dataSettings.copy(isUpdating = false)) }
         }
     }
 
-    private fun runManualImport(importErrorMessage: String, block: suspend () -> Int) {
-        viewModelScope.launch {
-            try {
-                _uiState.update { it.copy(dataSettings = it.dataSettings.copy(isUpdating = true)) }
-                if (block() == 0) showToast(importErrorMessage)
-            } catch (exception: Exception) {
-                _uiState.update { it.copy(dataSettings = it.dataSettings.copy(isUpdating = false)) }
-                println(exception)
-            }
+    private fun runManualImport(importErrorMessage: String, block: suspend () -> Int) = runDataUpdate {
+        try {
+            if (block() == 0) showToast(importErrorMessage)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (exception: Exception) {
+            showToast(importErrorMessage)
+            println(exception)
         }
     }
 

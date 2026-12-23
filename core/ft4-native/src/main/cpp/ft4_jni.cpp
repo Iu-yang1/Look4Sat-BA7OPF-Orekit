@@ -7,7 +7,7 @@
 #define FT4_ANDROID_ABI "host-x86_64"
 #endif
 #ifndef FT4_UPSTREAM_SHA
-#define FT4_UPSTREAM_SHA "df4bb0b349917352c220a442d84bf4661281367f"
+#define FT4_UPSTREAM_SHA "2ce7bcb2fab974f07799c0feff58e69e79b5078c"
 #endif
 
 namespace {
