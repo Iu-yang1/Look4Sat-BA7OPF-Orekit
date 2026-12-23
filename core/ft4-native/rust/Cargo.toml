@@ -10,7 +10,7 @@ publish = false
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
-mfsk-core = { git = "https://github.com/jl1nie/mfsk-core", rev = "df4bb0b349917352c220a442d84bf4661281367f", default-features = false, features = ["std", "ft4", "jtty", "fft-rustfft"] }
+mfsk-core = { git = "https://github.com/Iu-yang1/mfsk-core-tx5dr", rev = "2ce7bcb2fab974f07799c0feff58e69e79b5078c", default-features = false, features = ["std", "ft4", "jtty", "fft-rustfft"] }
 
 [profile.release]
 opt-level = 3

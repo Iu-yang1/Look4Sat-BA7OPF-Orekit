@@ -58,6 +58,8 @@ internal object AstroDataPackage {
      */
     fun fingerprint(directory: File, metadata: AstroPackageMetadata): String {
         val digest = MessageDigest.getInstance("SHA-256")
+        // A new runtime must revalidate coverage, even when the installed files are unchanged.
+        digest.update(com.rtbishop.look4sat.core.data.BuildConfig.OREKIT_VERSION.toByteArray(Charsets.UTF_8))
         digest.update(File(directory, "manifest.json").readBytes())
         metadata.files.forEach { entry ->
             val file = File(directory, entry.name)

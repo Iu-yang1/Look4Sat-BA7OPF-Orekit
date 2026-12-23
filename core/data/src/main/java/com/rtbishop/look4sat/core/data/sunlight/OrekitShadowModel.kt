@@ -9,7 +9,7 @@ import kotlin.math.PI
 import kotlin.math.min
 
 /**
- * Orekit 13.1.4 (Apache-2.0), upstream 70439f1957f851ad131b9fb50d9e94db432d92ec.
+ * Orekit’s EclipseDetector (Apache-2.0). See the bundled Orekit notice for the pinned release.
  * Uses the same pinned JPL Sun and WGS84 Earth as tracking.
  */
 internal class OrekitShadowModel(private val runtime: com.rtbishop.look4sat.core.data.astro.OrekitRuntime) {

@@ -1,5 +1,5 @@
-Orbital and astronomical calculations use Orekit 13.1.4 and its Hipparchus dependencies.
-Orekit research baseline: 70439f1957f851ad131b9fb50d9e94db432d92ec
+Orbital and astronomical calculations use Orekit 13.1.10 and Hipparchus 4.0.3.
+Orekit 13.1.10 release commit: cf611eab6b30a1fc2ccc7e6f2d1991e029b30568
 Source: https://github.com/CS-SI/Orekit
 Hipparchus source: https://github.com/Hipparchus-Math/hipparchus
 
@@ -71,15 +71,12 @@ Duncan Agnew and copyright 2008 IERS Conventions center
 
 ----- Hipparchus NOTICE.txt -----
 Hipparchus
-Copyright 2016-2021 The Hipparchus project
+Copyright 2016-2018 The Hipparchus project
 
 This product includes software developed at
 The Apache Software Foundation (https://www.apache.org/)
 Copyright 2001-2016 The Apache Software Foundation
 
 This product includes software developed for Orekit by
-CS GROUP (https://www.csgroup.eu/en/)
-Copyright 2010-2012 CS GROUP
-
-This product includes software developed for by Ulf Adams
-Copyright 2018 Ulf Adams
+CS Systèmes d'Information (http://www.c-s.fr/)
+Copyright 2010-2012 CS Systèmes d'Information

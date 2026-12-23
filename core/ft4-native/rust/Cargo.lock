@@ -38,10 +38,11 @@ dependencies = [
 
 [[package]]
 name = "mfsk-core"
-version = "0.16.1"
-source = "git+https://github.com/jl1nie/mfsk-core?rev=df4bb0b349917352c220a442d84bf4661281367f#df4bb0b349917352c220a442d84bf4661281367f"
+version = "0.18.0"
+source = "git+https://github.com/Iu-yang1/mfsk-core-tx5dr?rev=2ce7bcb2fab974f07799c0feff58e69e79b5078c#2ce7bcb2fab974f07799c0feff58e69e79b5078c"
 dependencies = [
  "crc",
+ "libm",
  "num-complex",
  "num-traits",
  "realfft",

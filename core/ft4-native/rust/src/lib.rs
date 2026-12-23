@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // FT4/JTTY Android adapter for mfsk-core, Copyright Look4Sat contributors.
-// Algorithm source: jl1nie/mfsk-core df4bb0b349917352c220a442d84bf4661281367f,
+// Algorithm source: Iu-yang1/mfsk-core-tx5dr 2ce7bcb2fab974f07799c0feff58e69e79b5078c,
 // a GPL-3.0 Rust implementation of WSJT-X by K1JT and collaborators.
 mod jtty;
 use mfsk_core::decoder::{DecodeParams, Decoder, Depth, Ft4Strategy, SlotInput};
@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-pub const UPSTREAM: &str = "df4bb0b349917352c220a442d84bf4661281367f";
+pub const UPSTREAM: &str = "2ce7bcb2fab974f07799c0feff58e69e79b5078c";
 pub const RATE: usize = 12_000;
 pub const SLOT: usize = 90_000;
 pub const START_OFFSET_MS: usize = 500;
@@ -230,7 +230,7 @@ mod tests {
     fn core_identity_matches_the_locked_dependency() {
         let mut output = [0i8; 32];
         assert_eq!(unsafe { l4s_ft4_core_version(output.as_mut_ptr(), output.len()) }, 0);
-        assert_eq!(unsafe { std::ffi::CStr::from_ptr(output.as_ptr()) }.to_str().unwrap(), "0.16.1");
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(output.as_ptr()) }.to_str().unwrap(), "0.18.0");
         assert_eq!(unsafe { l4s_ft4_core_version(output.as_mut_ptr(), 6) }, -1);
         assert_eq!(unsafe { l4s_ft4_core_version(std::ptr::null_mut(), 32) }, -1);
         assert!(include_str!("../Cargo.lock").contains(UPSTREAM));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// JTTY algorithms: jl1nie/mfsk-core df4bb0b349917352c220a442d84bf4661281367f.
+// JTTY algorithms: Iu-yang1/mfsk-core-tx5dr 2ce7bcb2fab974f07799c0feff58e69e79b5078c.
 use super::{guarded, string, write_text};
 use mfsk_core::jtty::{assemble::MessageUpdate, pack, rx::{Params, Receiver, Stream}, source::ALPHABET, tx};
 use std::{collections::HashMap, ffi::c_char, sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}};

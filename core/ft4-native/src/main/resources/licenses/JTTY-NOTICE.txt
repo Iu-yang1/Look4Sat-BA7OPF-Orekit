@@ -1,6 +1,7 @@
 JTTY PHY, source coding and receiver: jl1nie/mfsk-core
-Pinned source: df4bb0b349917352c220a442d84bf4661281367f (mfsk-core 0.16.1)
-https://github.com/jl1nie/mfsk-core
+Pinned source: 2ce7bcb2fab974f07799c0feff58e69e79b5078c (mfsk-core 0.18.0)
+https://github.com/Iu-yang1/mfsk-core-tx5dr
+Upstream project: https://github.com/jl1nie/mfsk-core
 GPL-3.0-only; see mfsk-core-GPL-3.0.txt.
 Derived algorithms and independent oracle fixtures: WSJT-X, K1JT and collaborators.
 Fixtures: WSJT-X 3.2.0-rc1 567ad29ce6abf3d4a44f181cdbc7ceba0d73e5f4; pack cases from 3.3.0-beta1, as identified in their headers.
