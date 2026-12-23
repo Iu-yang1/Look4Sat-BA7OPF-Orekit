@@ -74,7 +74,6 @@ import com.rtbishop.look4sat.core.domain.logbook.wavelogIdleSegment
 import com.rtbishop.look4sat.core.domain.logbook.wavelogTransportFailureSegment
 import com.rtbishop.look4sat.core.domain.logbook.wavelogUploadCandidates
 import com.rtbishop.look4sat.core.presentation.R
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
