@@ -29,6 +29,7 @@ import com.rtbishop.look4sat.core.domain.audio.IAudioHub
 import com.rtbishop.look4sat.core.domain.predict.CelestialState
 import com.rtbishop.look4sat.core.domain.predict.OrbitalObject
 import com.rtbishop.look4sat.core.domain.predict.GeoPos
+import com.rtbishop.look4sat.core.domain.predict.HorizonWindow
 import com.rtbishop.look4sat.core.domain.predict.OrbitalPass
 import com.rtbishop.look4sat.core.domain.predict.OrbitalPos
 import com.rtbishop.look4sat.core.domain.rotator.RotatorConnectionState
@@ -87,7 +88,7 @@ class RadarViewModel(
     /** Raw per-second Doppler rows, before applying the selected radio's saved references. */
     private var latestUnadjustedRadios: List<SatRadio> = emptyList()
     private var oppositeStation: GeoPos? = null
-    private var oppositeStationWindow: Pair<Long, Long>? = null
+    private var oppositeStationWindow: HorizonWindow? = null
     private var calculatorCatnum: Int? = null
     private var sstvDecoder: SstvDecoder? = null
     private var sstvSampleRate: Int? = null
@@ -242,7 +243,20 @@ class RadarViewModel(
             // header, countdown and pass phase must all use the same local
             // above-horizon window. Keep mutualSession's bounds separately for
             // the overlap and station B.
-            return@withContext matchedVisibility(satellite, stationPos)
+            val stored = mutualSession.stationAWindow
+            val computed = matchedVisibility(satellite, stationPos)
+            if (stored == null) return@withContext computed
+            val window = matchedRadarHorizon(stored, mutualSession.startTime, mutualSession.endTime)
+            val session = satelliteRepo.orbit.openSession(satellite)
+            val rise = session.position(stationPos, window.start)
+            val set = session.position(stationPos, window.end)
+            val peakTime = computed?.tcaTime?.coerceIn(window.start, window.end)
+                ?: (window.start + (window.end - window.start) / 2)
+            val peak = session.position(stationPos, peakTime)
+            return@withContext OrbitalPass(window.start, Math.toDegrees(rise.azimuth),
+                window.end, Math.toDegrees(set.azimuth), peak.altitude.toInt(), Math.toDegrees(peak.elevation),
+                satellite, startClipped = !window.hasRise, endClipped = !window.hasSet,
+                continuousVisibility = !window.hasRise && !window.hasSet, tcaTime = peakTime)
         }
 
         // Active radio tracking remains valid even if the latest TLE, time
@@ -306,16 +320,13 @@ class RadarViewModel(
         val lonB = mutualSession.stationBLongitude
         oppositeStation = if (matchedPass && latB != null && lonB != null &&
             latB in -90.0..90.0 && lonB in -180.0..180.0
-        ) GeoPos(latB, lonB) else null
+        ) GeoPos(latB, lonB, mutualSession.stationBAltitude) else null
 
-        // A matched pass is only the two-station overlap. Locate both stations'
-        // actual horizon windows so neither moving dot freezes at the last
-        // mutual sample. The opposite dot stays visible until *its own* LOS.
-        oppositeStationWindow = oppositeStation?.let { remote ->
-            matchedVisibility(pass.orbitalObject, remote)?.let { it.aosTime to it.losTime }
+        oppositeStationWindow = oppositeStation?.let {
+            matchedRadarHorizon(mutualSession.stationBWindow, mutualSession.startTime, mutualSession.endTime)
         }
 
-        if (!pass.continuousVisibility) {
+        if (!pass.isContinuous) {
             // For a matched session the pass has already been expanded to
             // station A's full horizon window by findCurrentPass().
             val track = satelliteRepo.getRadarTrack(pass.orbitalObject, stationPos, pass.aosTime, pass.losTime)
@@ -330,7 +341,7 @@ class RadarViewModel(
         val timeNow = System.currentTimeMillis()
         val pos = satelliteRepo.getPosition(pass.orbitalObject, stationPos, timeNow)
         val oppositePos = oppositeStation?.takeIf {
-            isWithinMatchedRadarWindow(timeNow, oppositeStationWindow)
+            oppositeStationWindow?.let { isWithinMatchedRadarWindow(timeNow, it.start to it.end) } == true
         }?.let { remote ->
             satelliteRepo.getPosition(pass.orbitalObject, remote, timeNow)
                 .takeIf { it.elevation > 0.0 }
@@ -345,7 +356,7 @@ class RadarViewModel(
             lastCelestialUpdateMs = timeNow
         }
 
-        val countdown = radarCountdown(pass.continuousVisibility, pass.aosTime, pass.losTime, timeNow)
+        val countdown = radarCountdown(pass.isContinuous, pass.aosTime, pass.losTime, timeNow, pass.hasAos, pass.hasLos)
         _uiState.update {
             it.copy(
                 currentTime = countdown.time, isTimeAos = countdown.isAos,

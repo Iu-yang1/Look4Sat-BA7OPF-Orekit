@@ -410,7 +410,7 @@ class SatelliteRepo(
     }
 
     private fun isAosInRange(time: Long, start: Int, end: Int, invert: Boolean): Boolean {
-        val local = Math.floorMod(time + TimeZone.getDefault().getOffset(time), 86400000L)
+        val local = Math.floorMod(time + (if (settingsRepo.otherSettings.value.stateOfUtc) TimeZone.getTimeZone("UTC") else TimeZone.getDefault()).getOffset(time), 86400000L)
         val minute = (local / 60000).toInt()
         val inside = if (start <= end) minute in start..end else minute >= start || minute <= end
         return if (invert) !inside else inside

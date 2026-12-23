@@ -111,6 +111,7 @@ import com.rtbishop.look4sat.core.presentation.isVerticalLayout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -538,6 +539,7 @@ private fun SettingsScreen(
             item {
                 DataCard(
                     settings = uiState.dataSettings,
+                    sourceStatus = uiState.dataSourcesStatus,
                     updateFromWeb = { onAction(SettingsAction.UpdateFromWeb) },
                     clearAllData = { onAction(SettingsAction.ClearAllData) },
                     showDataSourcesDialog = { dialogs.dataSources = true }
@@ -999,7 +1001,8 @@ private fun DataCard(
     settings: DataSettings,
     updateFromWeb: () -> Unit,
     clearAllData: () -> Unit,
-    showDataSourcesDialog: () -> Unit
+    showDataSourcesDialog: () -> Unit,
+    sourceStatus: Map<String, Int> = emptyMap()
 ) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -1014,7 +1017,16 @@ private fun DataCard(
                 UpdateIndicator(isUpdating = settings.isUpdating, Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = formatUpdateTime(updateTime = settings.timestamp))
+            val updatedAt = if (settings.timestamp > 0L) {
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(settings.timestamp))
+            } else stringResource(R.string.pass_time_placeholder)
+            Text(text = stringResource(R.string.prefs_data_last_usable, updatedAt))
+            if (!settings.isUpdating && sourceStatus.values.any { it !in 200..299 }) {
+                Text(text = stringResource(
+                    if (sourceStatus.values.any { it in 200..299 }) R.string.prefs_data_fetch_partial
+                    else R.string.prefs_data_fetch_failed
+                ))
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text(text = stringResource(R.string.prefs_data_entries, settings.entriesTotal))

@@ -98,7 +98,13 @@ internal fun MultiTypesDialog(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = item,
+                        text = when (item) {
+                            virtualTypes[0] -> stringResource(R.string.sat_filter_fm_preset)
+                            virtualTypes[1] -> stringResource(R.string.sat_filter_linear_preset)
+                            virtualTypes[2] -> stringResource(R.string.sat_filter_sstv_catalog)
+                            virtualTypes[3] -> stringResource(R.string.sat_filter_cross_mode_preset)
+                            else -> item
+                        },
                         modifier = Modifier.weight(1f),
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,

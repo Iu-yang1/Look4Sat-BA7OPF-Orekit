@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cat_unknown_tx">發射狀態不明，請先檢查電臺</string>
     <string name="cat_retry_idle">停止追蹤後可重試未連接的電臺</string>

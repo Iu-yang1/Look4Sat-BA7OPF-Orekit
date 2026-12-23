@@ -417,7 +417,7 @@ private fun PassItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (pass.isDeepSpace) stringResource(R.string.pass_deep_space) else durationStr,
+                        text = if (pass.isContinuous) stringResource(R.string.pass_deep_space) else durationStr,
                         modifier = Modifier.weight(1f),
                         fontSize = 16.sp,
                         lineHeight = 17.sp,
@@ -453,7 +453,7 @@ private fun PassItem(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     val defaultTime = "--:--:--"
                     Text(
-                        text = if (pass.startClipped) defaultTime else aosTimeStr,
+                        text = if (!pass.hasAos) defaultTime else aosTimeStr,
                         fontSize = 14.sp,
                         lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -465,7 +465,7 @@ private fun PassItem(
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
                     )
                     Text(
-                        text = if (pass.endClipped) defaultTime else losTimeStr,
+                        text = if (!pass.hasLos) defaultTime else losTimeStr,
                         fontSize = 14.sp,
                         lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurface,

@@ -48,7 +48,7 @@ class DatabaseRepo(
 
     override suspend fun updateTLEFromFile(uri: String): Int = withContext(dispatcher) {
         var importedCount = 0
-        remoteSource.getFileStream(uri)?.let { stream ->
+        remoteSource.getFileStream(uri)?.use { stream ->
             val input = unwrapIfZipped(uri, stream).buffered()
             if (looksLikeOem(input)) {
                 if (ephemerides?.importOem(OemEphemerisRepository.LOCAL_SOURCE, input) == true) {
@@ -70,7 +70,7 @@ class DatabaseRepo(
                     publishDatabaseContentChanged()
                     importedCount = 1
                 } else input.close()
-                return@let
+                return@use
             }
             val entries = mergeEntries(listOf(parseSatelliteStream(uri, input)))
             if (entries.isNotEmpty()) {
@@ -85,8 +85,8 @@ class DatabaseRepo(
 
     override suspend fun updateTransceiversFromFile(uri: String): Int = withContext(dispatcher) {
         var importedCount = 0
-        remoteSource.getFileStream(uri)?.let { stream ->
-            val transceivers = dataParser.parseJSONStream(unwrapIfZipped(uri, stream))
+        remoteSource.getFileStream(uri)?.use { stream ->
+            val transceivers = dataParser.parseJSONStream(unwrapIfZipped(uri, stream)).filter { it.uuid.isNotBlank() }
             if (transceivers.isNotEmpty()) {
                 localSource.insertRadios(transceivers, isCustom = true)
                 publishDatabaseContentChanged()
