@@ -203,8 +203,7 @@ internal class RecordingService(
                             check(capture!=null && !capture.systemSilenced) {"Audio capture was interrupted"}
                             val device=context.getSystemService(android.media.AudioManager::class.java)
                                 .getDevices(android.media.AudioManager.GET_DEVICES_INPUTS).firstOrNull {it.id==capture.deviceId}
-                            val identity=device?.let { if(android.os.Build.VERSION.SDK_INT>=28) it.address.ifBlank {it.productName.toString()} else it.productName.toString() }
-                            check(device!=null && "${device.type}:$identity"==source.id) {"Selected receive input was disconnected or rerouted"}
+                            check(device != null && RadioAudioSession.deviceKey(device) == source.id) {"Selected receive input was disconnected or rerouted"}
                         }
                         if (state.value.monitoring) preview.tryEmit(chunk)
                         val currentPass=radio().state.value.currentPass

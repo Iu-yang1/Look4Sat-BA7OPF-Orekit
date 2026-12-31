@@ -3,6 +3,8 @@ package com.rtbishop.look4sat.core.data.audio
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
 import com.rtbishop.look4sat.core.domain.audio.*
@@ -76,6 +78,27 @@ class RadioAudioSession(
     override fun devices()=manager.getDevices(AudioManager.GET_DEVICES_ALL).filter { it.type in TYPES }.map {
         RadioAudioDevice(deviceKey(it),it.productName.toString(),it.isSource)
     }
+    // A radio AP can have no Internet, leaving mobile data as Android's default route.
+    // Bind only these three sockets and only for a directly attached subnet.
+    @Suppress("DEPRECATION")
+    private fun radioSocketBinder(address: InetAddress): (DatagramSocket) -> Unit {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity.allNetworks.firstOrNull { candidate ->
+            val caps = connectivity.getNetworkCapabilities(candidate) ?: return@firstOrNull false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                connectivity.getLinkProperties(candidate)?.routes?.any {
+                    !it.isDefaultRoute && it.matches(address) &&
+                        (Build.VERSION.SDK_INT < 29 || !it.hasGateway())
+                } == true
+        }
+        wlanTrace(if (network == null) "route=system" else "route=Wi-Fi directly connected")
+        return { socket -> network?.bindSocket(socket) }
+    }
+
+    private fun wlanTrace(detail: String) = diagnostics.record(
+        com.rtbishop.look4sat.core.domain.control.ControlDiagnosticSource.RADIO, "icom/wlan", detail)
+
     override suspend fun prepare(receive: Boolean) {
         try { prepareConnection(receive) }
         catch(cancelled: CancellationException) { throw cancelled }
@@ -94,7 +117,8 @@ class RadioAudioSession(
             if(lan?.isConnected != true) {
                 lan?.close();lanObserver?.cancel()
                 val credentials=checkNotNull(secrets.read(identity())) { "Save the radio network credentials" }
-                val session=IcomLanSession(config,credentials,scope,nowNanos=SystemClock::elapsedRealtimeNanos)
+                val session=IcomLanSession(config,credentials,scope,nowNanos=SystemClock::elapsedRealtimeNanos,
+                    routeFor = ::radioSocketBinder, trace = ::wlanTrace)
                 lan=session
                 lanObserver=scope.launch { session.state.collect { s ->
                     if(lan===session && configured==config) {
@@ -247,8 +271,8 @@ class RadioAudioSession(
         private val TYPES=setOf(AudioDeviceInfo.TYPE_USB_DEVICE,AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_LINE_ANALOG,AudioDeviceInfo.TYPE_LINE_DIGITAL,AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
         fun deviceKey(device: AudioDeviceInfo): String {
-            val address=if(Build.VERSION.SDK_INT>=28) device.address else ""
-            return "${device.type}:${address.ifBlank { device.productName.toString() }}"
+            val address: String? = if (Build.VERSION.SDK_INT >= 28) device.address else null
+            return "${device.type}:${address.orEmpty().ifBlank { device.productName.toString() }}"
         }
     }
 }

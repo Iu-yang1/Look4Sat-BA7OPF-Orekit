@@ -95,7 +95,8 @@ class RadioTrackingService(
     private val n76AudioFactory: ((String) -> N76Audio)? = null,
     private val n76RecordingFactory: (() -> N76Recording)? = null,
     private val wlanCatTransportFactory: (() -> RadioTransport)? = null,
-    private val settingsDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val settingsDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val wlanError: () -> String? = { null }
 ) : IRadioTrackingService, IFt4TransmitCoordinator {
 
     private val tag = "RadioTracking"
@@ -545,7 +546,12 @@ class RadioTrackingService(
                     txConnected = txOk,
                     rxConnected = txOk,
                     physicalConnectionCount = if (txOk) 1 else 0,
-                    errorMessage = if (!txOk) "Could not connect to radio ($txAddr)" else null
+                    errorMessage = when {
+                        txOk -> null
+                        rcSettings.radioAudio.networkCat -> wlanError()?.removePrefix("[audio:LINK_FAILED] ")
+                            ?: "IC-705 WLAN: CI-V handshake failed ($txAddr)"
+                        else -> "Could not connect to radio ($txAddr)"
+                    }
                 )
             }
             Log.i(tag, "Icom single-radio mode connected: txOk=$txOk")

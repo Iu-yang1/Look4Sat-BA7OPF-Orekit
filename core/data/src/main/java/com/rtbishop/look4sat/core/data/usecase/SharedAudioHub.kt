@@ -350,11 +350,8 @@ class SharedAudioHub(
         }
         .distinctBy { it.key }
 
-    private fun deviceKey(device: AudioDeviceInfo): String {
-        val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) device.address else ""
-        val identity = address.ifBlank { device.productName.toString() }
-        return "${device.type}:$identity"
-    }
+    private fun deviceKey(device: AudioDeviceInfo) =
+        com.rtbishop.look4sat.core.data.audio.RadioAudioSession.deviceKey(device)
 
     private fun updateConsumersInState() {
         val current = _state.value

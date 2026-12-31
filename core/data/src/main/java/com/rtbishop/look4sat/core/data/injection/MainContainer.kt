@@ -257,7 +257,8 @@ class MainContainer(
             },
             // The unified foreground recorder is the only production recording owner.
             n76RecordingFactory = null,
-            wlanCatTransportFactory = { radioAudioSession.transport() }
+            wlanCatTransportFactory = { radioAudioSession.transport() },
+            wlanError = { radioAudioSession.state.value.error }
         )
     }
     override val radioTrackingService: IRadioTrackingService by lazy { sharedRadioTrackingService }

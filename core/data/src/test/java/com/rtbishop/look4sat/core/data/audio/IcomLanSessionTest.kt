@@ -144,8 +144,26 @@ class IcomLanSessionTest {
             } finally { client.close() }
         }
     }
+    @Test fun radioWithoutReadyEchoUsesOneNetworkForAllThreeSockets() = runBlocking {
+        FakeRadio(noEcho=true).use { radio ->
+            val ports = mutableSetOf<Int>()
+            val client=IcomLanSession(RadioAudioSettings(RadioAudioBackend.ICOM_WLAN,
+                host="127.0.0.1",controlPort=radio.port,networkCat=true),"user" to "pass",this,
+                allowLoopback=true,routeFor={ { socket ->
+                    check(!socket.isConnected)
+                    ports.add(socket.localPort)
+                    Unit
+                } })
+            try {
+                withTimeout(8000) { client.open() }
+                assertEquals(3, ports.size)
+                assertTrue(radio.validLogin.get())
+                assertTrue(client.isConnected)
+            } finally { client.close() }
+        }
+    }
     private class FakeRadio(private val reject: Boolean=false,private val rejectRenewal:Boolean=false,
-        private val dropFirst:Boolean=false): AutoCloseable {
+        private val dropFirst:Boolean=false, private val noEcho:Boolean=false): AutoCloseable {
         private val sockets=List(3) { DatagramSocket(InetSocketAddress("127.0.0.1",0)).apply { soTimeout=100 } }
         val port=sockets[0].localPort
         val validLogin=AtomicBoolean(false)
@@ -170,8 +188,8 @@ class IcomLanSessionTest {
                 }
                 fun send(data:ByteArray) { socket.send(DatagramPacket(data,data.size,target)) }
                 when(p.getShort(4).toInt()) {
-                    3 -> send(response(16,4))
-                    6 -> if(dropFirst && !droppedReady) droppedReady=true else send(response(16,6))
+                    3 -> if (noEcho && index>0) send(response(21,7)) else send(response(16,4))
+                    6 -> if(noEcho) continue else if(dropFirst && !droppedReady) droppedReady=true else send(response(16,6))
                     7 -> if(b[16]==0.toByte()) send(response(21,7).also { it[16]=1;b.copyInto(it,17,17,21) })
                     0 -> when {
                         index==0 && b.size==128 -> {
