@@ -46,6 +46,18 @@ internal data class IssOemSnapshot(
     val segments: List<OemSegment>
 ) : OrbitEphemerisSnapshot
 
+// NASA uses empty COMMENT elements as visual separators. Orekit 13.1.10 expects
+// text for these tokens. Preserve the original bytes for storage and revision IDs.
+private val emptyOemComment = Regex("""<COMMENT\s*(?:/>|>\s*</COMMENT\s*>)""")
+
+internal fun oemParserInput(bytes: ByteArray): ByteArray {
+    if (!bytes.decodeToString(0, minOf(256, bytes.size)).trimStart { it.isWhitespace() || it == '\uFEFF' }.startsWith("<"))
+        return bytes
+    val xml = bytes.toString(Charsets.ISO_8859_1)
+    if (!emptyOemComment.containsMatchIn(xml)) return bytes
+    return emptyOemComment.replace(xml, "").toByteArray(Charsets.ISO_8859_1)
+}
+
 internal fun parseIssOem(bytes: ByteArray, source: String, runtime: OrekitRuntime): IssOemSnapshot {
     val builder = ParserBuilder(runtime.context)
         .withConventions(IERSConventions.IERS_2010)
@@ -53,7 +65,7 @@ internal fun parseIssOem(bytes: ByteArray, source: String, runtime: OrekitRuntim
         .withMu(Constants.WGS84_EARTH_MU)
         // NASA files may omit the interpolation declaration. Four PV samples (degree 3).
         .withDefaultInterpolationDegree(3)
-    val dataSource = DataSource("ISS.oem", DataSource.StreamOpener { bytes.inputStream() })
+    val dataSource = DataSource("ISS.oem", DataSource.StreamOpener { oemParserInput(bytes).inputStream() })
     // NASA's XML product is a combined NDM document containing one OEM.
     val header = bytes.decodeToString(0, minOf(bytes.size, 8192))
     val message = if (Regex("<(?:[\\w.-]+:)?ndm(?:\\s|>)", RegexOption.IGNORE_CASE).containsMatchIn(header)) {

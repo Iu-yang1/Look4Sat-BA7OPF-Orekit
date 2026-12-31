@@ -148,6 +148,15 @@ class IssOemOrbitTest {
             it.tcaTime in it.aosTime..it.losTime })
     }
 
+    @Test fun emptyNasaCommentDoesNotChangeOtherTokens() {
+        val before = "<ndm><COMMENT>ΔV</COMMENT>"
+        val after = "<stateVector><X></X></stateVector></ndm>"
+        val raw = (before + "<COMMENT></COMMENT><COMMENT /><COMMENT>  </COMMENT>" + after).encodeToByteArray()
+        assertArrayEquals((before + after).encodeToByteArray(), oemParserInput(raw))
+        val kvn = "CCSDS_OEM_VERS = 2.0\nCOMMENT <COMMENT></COMMENT>".encodeToByteArray()
+        assertSame(kvn, oemParserInput(kvn))
+    }
+
     @Test fun parsesRealNasaTxtAndXmlAndReportsIndependentHeldOutResiduals() {
         val paths = listOf("ISS_OEM_TXT", "ISS_OEM_XML").map { System.getenv(it) }
         assumeTrue("Set ISS_OEM_TXT and ISS_OEM_XML for operational NASA verification", paths.all { !it.isNullOrBlank() })

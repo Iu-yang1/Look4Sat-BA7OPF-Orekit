@@ -27,12 +27,13 @@ object TrackingPolicy {
             "USB" in words -> if (explicitData) TrackingMode.USB_DATA else TrackingMode.USB
             "NFM" in words || compact in setOf("FMN","NARROWFM") -> TrackingMode.NFM
             "FM" in words -> if (explicitData) TrackingMode.FM_DATA else TrackingMode.FM
+            "SSB" in words && "SSTV" !in words -> TrackingMode.USB
             "AM" in words -> TrackingMode.AM
             compact == "CWR" -> TrackingMode.CWR
             "CW" in words -> TrackingMode.CW
             "RTTY" in words -> TrackingMode.RTTY
             "LORA" in words -> null
-            "SSTV" in compact || compact.startsWith("ROBOT") || compact.startsWith("PD") -> {
+            "SSTV" in compact || compact.startsWith("ROBOT") || compact.matches(Regex("PD[0-9]+")) -> {
                 val hint = info.uppercase().split(separator)
                 when {
                     "LSB" in hint -> TrackingMode.LSB
@@ -42,9 +43,9 @@ object TrackingPolicy {
                     else -> null
                 }
             }
-            "APRS" in words || "AFSK" in compact || "AX25" in compact && "1200" in compact -> TrackingMode.FM
-            "GMSK" in compact || "GFSK" in compact || "FSK" in compact &&
+            "GMSK" in compact || "GFSK" in compact || "FSK" in compact && "AFSK" !in compact &&
                 ("9600" in compact || "9K6" in compact) -> TrackingMode.FM_DATA
+            "APRS" in words || "AFSK" in compact || "AX25" in compact && "1200" in compact -> TrackingMode.FM
             "BPSK" in compact || "QPSK" in compact ||
                 words.any { it in setOf("FT4","FT8","JTTY","Q65","JT65","WSPR","MSK144") } -> TrackingMode.USB_DATA
             else -> null
@@ -61,14 +62,20 @@ object TrackingPolicy {
         }
     }
 
+    private val hfTx = listOf(1_800_000L..2_000_000L, 3_500_000L..4_000_000L, 5_330_000L..5_405_000L,
+        7_000_000L..7_300_000L, 10_100_000L..10_150_000L, 14_000_000L..14_350_000L,
+        18_068_000L..18_168_000L, 21_000_000L..21_450_000L, 24_890_000L..24_990_000L,
+        28_000_000L..29_700_000L, 50_000_000L..54_000_000L)
+
     // Never compare a Doppler-shifted ground frequency with the satellite passband.
     // Device-specific limits and region restrictions are still enforced by the driver.
     fun accepts(model: String, hz: Long, receive: Boolean, deviceRange: LongRange? = null): Boolean {
         if (hz <= 0 || deviceRange != null && hz !in deviceRange) return false
         return when (model) {
+            RadioControlSettings.MODEL_VERO_N76 -> hz in 136_000_000L..174_000_000L || hz in 400_000_000L..480_000_000L
             RadioControlSettings.MODEL_ICOM_IC705 -> if (receive)
                 hz in 30_000L..199_999_999L || hz in 400_000_000L..470_000_000L
-                else hz in 1_800_000L..54_000_000L || hz in 144_000_000L..148_000_000L || hz in 430_000_000L..450_000_000L
+                else hfTx.any { hz in it } || hz in 144_000_000L..148_000_000L || hz in 430_000_000L..450_000_000L
             RadioControlSettings.MODEL_ICOM_IC9700 -> if (receive)
                 hz in 136_000_000L..174_000_000L || hz in 420_000_000L..480_000_000L || hz in 1_240_000_000L..1_320_000_000L
                 else hz in 144_000_000L..148_000_000L || hz in 430_000_000L..450_000_000L || hz in 1_240_000_000L..1_300_000_000L

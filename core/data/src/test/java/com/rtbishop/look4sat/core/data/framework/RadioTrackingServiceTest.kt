@@ -1944,6 +1944,48 @@ class RadioTrackingServiceTest {
         fixture.close()
     }
 
+    @Test fun temporaryRxRangeExitRecoversWithNewDoppler() = runTest {
+        val radio = FakeRadioController()
+        val fixture = Fixture(backgroundScope, radio, FakeRadioController(),
+            radioModel = RadioControlSettings.MODEL_ICOM_IC705, splitMode = true)
+        fixture.transponder = fixture.transponder.copy(uplinkLow = null, uplinkHigh = null,
+            downlinkLow = 470000000L, downlinkHigh = null, downlinkMode = "FM")
+        var rate = -2.0
+        fixture.satelliteRepo.positionAt = { fixture.position.copy(distanceRate = rate) }
+        fixture.service.connectRadios()
+        fixture.startTracking(null)
+        runCurrent()
+        val held = fixture.service.state.value
+        assertTrue(held.isActive)
+        assertNotNull(held.rangeWarning)
+        assertNull(held.targetRxFrequencyHz)
+        rate = 2.0
+        advanceTimeBy(1100)
+        runCurrent()
+        val recovered = fixture.service.state.value
+        assertNull(recovered.rangeWarning)
+        assertTrue(checkNotNull(recovered.targetRxFrequencyHz) < 470000000L)
+        fixture.close()
+    }
+
+    @Test fun missingTxRejoinsWithoutReopeningHealthyRx() = runTest {
+        val tx = FakeRadioController()
+        val rx = FakeRadioController()
+        val fixture = Fixture(backgroundScope, tx, rx, nowProvider = { testScheduler.currentTime })
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        tx.isConnected = false
+        advanceTimeBy(3100)
+        runCurrent()
+        assertTrue(fixture.service.state.value.isActive)
+        assertTrue(fixture.service.state.value.txConnected)
+        assertEquals(2, tx.operations.count { it == "connect" })
+        assertEquals(1, rx.operations.count { it == "connect" })
+        assertFalse("ptt:on" in tx.operations)
+        fixture.close()
+    }
+
     @Test fun issAndUnknownDownlinksDoNotProgramTx() = runTest {
         for (model in listOf(RadioControlSettings.MODEL_ICOM_IC705, RadioControlSettings.MODEL_ICOM_IC9700)) {
             for (mode in listOf("SSTV (Robot 36)", "LoRa")) {
