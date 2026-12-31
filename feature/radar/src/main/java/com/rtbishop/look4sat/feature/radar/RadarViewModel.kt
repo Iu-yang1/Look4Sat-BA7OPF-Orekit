@@ -382,6 +382,14 @@ class RadarViewModel(
                             selectedFrequency = selectedLiveDownlinkFrequency(rows, state.transceivers.selectedUuid)
                         ),
                         radioControl = state.radioControl.copy(
+                            catModes = svc.catModes,
+                            catWarning = svc.rangeWarning ?: svc.modeWarning,
+                            catDevice = settingsRepo.radioControlSettings.value.let { config ->
+                                val rx = if (svc.splitMode) config.radioModel else config.forRxEndpoint().radioModel
+                                "RX $rx · TX ${config.radioModel} · ${config.catTransport}"
+                            },
+                            catEvidence = "RX ${svc.rxTuning?.evidence ?: "—"} · TX ${svc.txTuning?.evidence ?: "—"}" +
+                                (svc.lastTuneMillis?.let { " · " + java.util.Date(it) } ?: ""),
                             missingRadio = svc.missingRadio,
                             canRetryRadio = svc.canRetryRadio,
                             radioNotice = svc.notice,
@@ -595,6 +603,7 @@ class RadarViewModel(
                     showToast("Image saved")
                 }
             }
+            is RadarAction.OverrideCat -> trackingService.overrideCatModes(action.uuid, action.modes, action.persist)
             is RadarAction.SstvSelectMode -> {
                 sstvDecoder?.lockMode(action.modeName)
                 _uiState.update { it.copy(sstv = it.sstv.copy(selectedMode = action.modeName)) }

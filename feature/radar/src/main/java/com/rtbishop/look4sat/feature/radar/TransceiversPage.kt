@@ -471,6 +471,7 @@ private fun ExpandedRadioControl(
         OutlinedButton(onClick = utilityPanels.selfCheck, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(R.string.selfcheck_title))
         }
+        CatTrackingPanel(radio, radioControl, onAction)
         TxToneControl(radio, radioControl, onAction)
         if (DopplerFrequencyCalculator.isNamedLinearTransponder(radio)) {
             OutlinedButton(

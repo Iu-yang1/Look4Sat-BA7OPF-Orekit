@@ -1,0 +1,10 @@
+<resources>
+    <string name="cat_details">Modos y diagnóstico CAT</string>
+    <string name="cat_select_first">Selecciona este transpondedor</string>
+    <string name="cat_auto">Automático</string>
+    <string name="cat_hold">Solo frecuencia</string>
+    <string name="cat_columns">Base / Doppler / objetivo / lectura (Hz)</string>
+    <string name="cat_copy">Copiar diagnóstico</string>
+    <string name="cat_remember">Recordar para este transpondedor</string>
+    <string name="cat_apply">Aplicar modos</string>
+</resources>

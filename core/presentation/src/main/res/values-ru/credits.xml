@@ -27,7 +27,7 @@
     <string name="credit_osm">Открытые карты участников OpenStreetMap</string>
     <string name="credit_tianditu">TianDiTu</string>
     <string name="credit_maps">Геоданные и карты</string>
-    <string name="credit_details">Все благодарности и лицензии</string>
+    <string name="credit_details">Все участники</string>
     <string name="credit_message">Спасибо всем, кто пишет код, переводит, тестирует и адаптирует оборудование. Ваш опыт работы в эфире помогает нам улучшать проект.\n\nДо встречи на следующем пролете!</string>
     <string name="credit_license">Лицензия и отказ от гарантий</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit является независимой неофициальной версией на основе Look4Sat от Arty Bishop и версии BA7OPF. Для орбитальных и астрономических расчетов используется Orekit.\n\nПроект не связан официально с Look4Sat, Orekit или другими соответствующими организациями и не имеет их одобрения.\n\nПрограмма распространяется по GNU GPL v3.0 без гарантий. Сторонние компоненты сохраняют свои авторские права и лицензии.</string>

@@ -37,6 +37,10 @@ data class RadioPanelState(
 )
 
 data class RadioControlSubState(
+    val catModes: String = "",
+    val catWarning: String? = null,
+    val catDevice: String = "",
+    val catEvidence: String = "",
     val missingRadio: com.rtbishop.look4sat.core.domain.model.MissingRadio? = null,
     val canRetryRadio: Boolean = false,
     val radioNotice: com.rtbishop.look4sat.core.domain.repository.RadioNotice? = null,
@@ -208,6 +212,7 @@ sealed interface RadarAction {
     data object SstvStopRecording : RadarAction
     data object SstvSaveImage : RadarAction
     data object SstvReset : RadarAction
+    data class OverrideCat(val uuid: String, val modes: String, val persist: Boolean) : RadarAction
     data class SstvSelectMode(val modeName: String) : RadarAction
     data class SstvPermissionResult(val granted: Boolean) : RadarAction
 

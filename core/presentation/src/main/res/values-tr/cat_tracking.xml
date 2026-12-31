@@ -1,0 +1,10 @@
+<resources>
+    <string name="cat_details">CAT modları ve tanılama</string>
+    <string name="cat_select_first">Önce bu aktarıcıyı seçin</string>
+    <string name="cat_auto">Otomatik</string>
+    <string name="cat_hold">Yalnızca frekans</string>
+    <string name="cat_columns">Referans / Doppler / hedef / okuma (Hz)</string>
+    <string name="cat_copy">Tanılamayı kopyala</string>
+    <string name="cat_remember">Bu aktarıcı için hatırla</string>
+    <string name="cat_apply">Modları uygula</string>
+</resources>

@@ -27,7 +27,7 @@
     <string name="credit_osm">Open map data from OpenStreetMap contributors</string>
     <string name="credit_tianditu">TianDiTu</string>
     <string name="credit_maps">Geographic information and map services</string>
-    <string name="credit_details">Full credits and licenses</string>
+    <string name="credit_details">Full credits</string>
     <string name="credit_message">Thank you to everyone who writes code, translates, tests and adapts equipment. Your reports from the field guide each release.\n\nSee you on the next pass!</string>
     <string name="credit_license">License and disclaimer</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit is an independently maintained, unofficial fork of the original Look4Sat by Arty Bishop and the BA7OPF edition. It uses Orekit for orbital and astronomical calculations.\n\nIt is not affiliated with or endorsed by upstream Look4Sat, Orekit or related organizations.\n\nThis software is licensed under GNU GPL v3.0 and comes without warranty. Third-party components retain their own copyrights and licenses.</string>
