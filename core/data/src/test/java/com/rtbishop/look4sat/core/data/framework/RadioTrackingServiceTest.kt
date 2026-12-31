@@ -1957,7 +1957,7 @@ class RadioTrackingServiceTest {
         runCurrent()
         val held = fixture.service.state.value
         assertTrue(held.isActive)
-        assertNotNull(held.rangeWarning)
+        assertTrue(held.rangeWarning != null)
         assertNull(held.targetRxFrequencyHz)
         rate = 2.0
         advanceTimeBy(1100)
