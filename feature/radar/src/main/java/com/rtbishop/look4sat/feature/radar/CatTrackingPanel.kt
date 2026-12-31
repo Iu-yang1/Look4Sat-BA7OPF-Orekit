@@ -23,13 +23,23 @@ import com.rtbishop.look4sat.core.presentation.R
 internal fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, onAction: (RadarAction) -> Unit) {
     val context = LocalContext.current
     var expanded by rememberSaveable(radio.uuid) { mutableStateOf(false) }
-    val warning = control.catWarning
+    val selected = radio.uuid == control.selectedTransponderUuid
+    val warning = control.catWarning.takeIf { selected }
     OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(stringResource(R.string.cat_details) + if (expanded) "  −" else "  +")
     }
-    if (warning != null) Text(warning, color = MaterialTheme.colorScheme.error)
+    if (selected) {
+        val limited = control.rxPanel.mode == null || control.catModes.contains("HOLD")
+        val status = when {
+            warning != null -> warning
+            control.errorMessage != null -> null
+            !control.isReady -> null
+            limited -> stringResource(R.string.cat_hold)
+            else -> null
+        }
+        if (status != null) Text(status, color = MaterialTheme.colorScheme.tertiary)
+    }
     if (!expanded) return
-    val selected = radio.uuid == control.selectedTransponderUuid
     if (!selected) {
         Text(stringResource(R.string.cat_select_first))
         return
@@ -37,6 +47,7 @@ internal fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, on
     val hold = stringResource(R.string.cat_hold)
     val auto = stringResource(R.string.cat_auto)
     val text = buildString {
+        appendLine("${radio.catnum} · ${radio.info} · ${radio.uuid}")
         appendLine(control.catDevice)
         appendLine("RX  ${radio.downlinkMode ?: "?"} → ${control.rxPanel.mode ?: hold}")
         appendLine("TX  ${radio.uplinkMode ?: "?"} → ${if (radio.uplinkLow == null) "—" else control.txPanel.mode ?: hold}")
@@ -46,6 +57,7 @@ internal fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, on
         }
         row("RX", control.referenceRxHz, control.rxDopplerHz, control.targetRxHz, control.rxPanel.frequencyHz)
         if (radio.uplinkLow != null) row("TX", control.txBaseFrequencyHz, control.txDopplerHz, control.targetTxHz, control.txPanel.frequencyHz)
+        appendLine("RX CAT=${control.rxPanel.isConnected} · TX CAT=${control.txPanel.isConnected} · PTT=${control.pttState}")
         append(control.catEvidence)
         warning?.let { appendLine(); append(it) }
         control.errorMessage?.let { appendLine(); append(it) }

@@ -206,6 +206,7 @@ class RadioTrackingService(
                     // Offline records cannot contain a missing mode. Preserve the actual
                     // handset RX mode when the service needs an external demodulator.
                     val rxId=modeId(rxMode ?: remote.rxMode)
+                    check(transponder.uplinkLow != null || bases.txHz == null) { "Receive-only profile contains an uplink" }
                     check(rxId!=null && txId in listOf(0,3)) {"Offline mode is not supported by the handset"}
                     val config=com.rtbishop.look4sat.core.domain.utility.L4sOfflineEphemeris.RadioConfig(
                         rxMode=rxId,txMode=checkNotNull(txId),narrow=if(rxMode=="NFM"||txMode=="NFM")1 else 0,
@@ -1382,10 +1383,12 @@ class RadioTrackingService(
         val calculated = calculatorTuning?.frequencies(transponder, position, offset)
         val tx = calculated?.txHz ?: position.getUplinkFreq(base)
         val model = settingsRepo.radioControlSettings.value.radioModel
-        check(current.txMode != null && current.modeWarning == null && reachable(controller, model, tx, false)) {
+        check(transponder.uplinkLow != null && controlUplinkMode(transponder) != null &&
+            current.txMode != null && current.modeWarning == null && reachable(controller, model, tx, false)) {
             "TX mode or frequency not confirmed"
         }
         val rx = calculated?.rxHz ?: position.getDownlinkFreq(nominalRx)
+        check(reachable(controller, model, rx, true)) { "RX outside radio range" }
         check(controller.updateTrackingBases(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
             calculated?.nominalRxHz ?: nominalRx,calculated?.nominalTxHz ?: base))) { "Radio base settings changed; retry after synchronization" }
         check(controller.setTrackingFrequencies(rx, tx) == FrequencyPairResult.APPLIED) {
@@ -2203,6 +2206,8 @@ class RadioTrackingService(
             }
             val txMode = controlUplinkMode(transponder)
             val rxMode = controlDownlinkMode(transponder, txMode)
+            val rxAllowed = rxBase != null && reachable(radio, model, rxBase, true)
+            val txAllowed = txBase == null || reachable(radio, model, txBase, false)
             if (nativeYaesu) {
                 if (!radio.setSplitMode(txBase != null)) return failTrackingInitialization("Yaesu SPLIT was not confirmed")
                 if ((rxMode != null || txMode != null) && !catAttempt { radio.setSplitModes(rxMode, txMode) })
@@ -2210,8 +2215,9 @@ class RadioTrackingService(
                 if (txBase != null && !radio.configureTxCtcss(_state.value.ctcssTone.takeIf { txMode.isFmMode() })) {
                     return failTrackingInitialization("Yaesu TX tone setup was not acknowledged")
                 }
-                if (rxBase != null && radio.setTrackingFrequencies(rxBase, txBase) != FrequencyPairResult.APPLIED) {
-                    return failTrackingInitialization("Yaesu initial frequency pair was not confirmed")
+                if (rxAllowed && txAllowed && rxBase != null &&
+                    radio.setTrackingFrequencies(rxBase, txBase) != FrequencyPairResult.APPLIED) {
+                    failTrackingCommand("Yaesu initial frequency pair was not confirmed")
                 }
             }
             // IC-820 MAIN can initially be VHF or UHF. Align physical roles
@@ -2224,7 +2230,7 @@ class RadioTrackingService(
             if (ic820 && (rxMode != null || txMode != null) && !catAttempt { radio.setSplitModes(rxMode, txMode) }) {
                 warnMode("IC-820 MAIN/SUB modes not confirmed · PTT blocked")
             }
-            if (ic820 && radio.supportsAtomicPair && rxBase != null &&
+            if (ic820 && rxAllowed && txAllowed && radio.supportsAtomicPair && rxBase != null &&
                 radio.setTrackingFrequencies(rxBase, txBase) != FrequencyPairResult.APPLIED) {
                 return failTrackingInitialization("IC-820 initial frequency pair was not confirmed")
             }
@@ -2263,6 +2269,8 @@ class RadioTrackingService(
         var frozenLastCycle = false
         var lastFt4Slot: Long? = null
         var lastIc820DialRead = 0L
+        // An endpoint absent at start is left for the explicit retry action.
+        val recoverablePair = txController?.isConnected == true && rxController?.isConnected == true
         var reconnectAttempts = 0
         var nextReconnect = 0L
         var consecutiveFailures = 0
@@ -2275,7 +2283,7 @@ class RadioTrackingService(
                 val sampled = _state.value
                 // Reopen only the missing endpoint. Never replay an old command or
                 // reconnect after an explicit stop, settings change, or PTT claim.
-                if (!split && sampled.missingRadio != null && reconnectAttempts < 3 &&
+                if (recoverablePair && !split && sampled.missingRadio != null && reconnectAttempts < 3 &&
                     clock.nowMillis() >= nextReconnect && !sampled.frequencyEditingLocked &&
                     !ft4Coordination.active && sampled.selectedTransponder?.uplinkLow != null) {
                     nextReconnect = clock.nowMillis() + (2_000L shl reconnectAttempts++)
@@ -2501,7 +2509,7 @@ class RadioTrackingService(
                         if (txBlocked) "TX ${targets.txHz} Hz" else null,
                         if (rxBlocked) "RX ${targets.rxHz} Hz" else null
                     ).joinToString().takeIf { it.isNotEmpty() }?.plus(" outside range · retrying")
-                    val desiredTx = if (txBlocked || rxBlocked && tx?.supportsAtomicPair == true && split) null
+                    val desiredTx = if (txBlocked || rxBlocked && (presetSingle || tx?.supportsAtomicPair == true && split)) null
                         else planned(targets.txHz, lastSetTx, tx)
                     val desiredRx = if (rxBlocked) null else planned(targets.rxHz, lastSetRx, rx)
                     // The FT4 lease preloads the slot-midpoint frequency. Hold both CAT legs
@@ -2763,12 +2771,15 @@ class RadioTrackingService(
             val txModeOk: Boolean
             val rxModeOk: Boolean
             if (split) {
-                val modesOk = rxMode == null && txMode == null || tx?.setSplitModes(rxMode, txMode) == true
+                val requestedRx = rxMode
+                val requestedTx = txMode
+                val modesOk = requestedRx == null && requestedTx == null ||
+                    catAttempt { tx?.setSplitModes(requestedRx, requestedTx) == true }
                 txModeOk = modesOk
                 rxModeOk = modesOk
             } else {
-                txModeOk = txMode?.let { tx?.setMode(it) } ?: true
-                rxModeOk = rxMode?.let { mode -> rx?.takeIf { it.supportsFrequencyControl }?.setMode(mode) } ?: true
+                txModeOk = txMode?.let { mode -> tx == null || catAttempt { tx.setMode(mode) } } ?: true
+                rxModeOk = rxMode?.let { mode -> rx == null || !rx.supportsFrequencyControl || catAttempt { rx.setMode(mode) } } ?: true
             }
             val tone = _state.value.ctcssTone.takeIf { txMode.isFmMode() }
             val ctcssOk = if (txMode == null || transponder.uplinkLow == null) true else if (split) {
@@ -2780,11 +2791,9 @@ class RadioTrackingService(
             } else {
                 tx.setCtcssMode(false)
             }
-            if (!ctcssOk) {
-                return failTrackingCommand("CTCSS command was not acknowledged")
-            }
-            if (txModeOk != false && rxModeOk != false) updateSelectedTransponder(transponder, rxMode)
-            else failTrackingCommand("Radio mode command was not acknowledged")
+            updateSelectedTransponder(transponder, rxMode)
+            if (!ctcssOk) warnMode("TX CTCSS not confirmed · PTT blocked")
+            if (!txModeOk || !rxModeOk) warnMode("Mode not confirmed · PTT blocked")
     }
 
     override fun tuneFromCalculator(transponder: SatRadio, tuning: CalculatorTuning) {
@@ -3088,6 +3097,15 @@ class RadioTrackingService(
     }
     private fun nativeProfileMode(transponder: SatRadio): Int? {
         val remote=txController?.remoteState?.value?.takeIf {it.nativeProfileKey==profileKey(it,transponder)} ?: return null
+        if (remote.nativeSettingsModified && transponder.uplinkLow == null) {
+            // RX-only profiles have no TX mode to infer the receiver from.
+            return when (remote.rxMode) {
+                "USB" -> 2
+                "CW" -> 1
+                "NFM" -> 3
+                else -> null
+            }
+        }
         if(remote.nativeSettingsModified && remote.txMode=="CW") {
             if(remote.rxMode=="USB") return 2
             if(remote.rxMode=="CW") return 1

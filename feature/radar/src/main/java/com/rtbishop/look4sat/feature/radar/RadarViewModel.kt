@@ -386,7 +386,12 @@ class RadarViewModel(
                             catWarning = svc.rangeWarning ?: svc.modeWarning,
                             catDevice = settingsRepo.radioControlSettings.value.let { config ->
                                 val rx = if (svc.splitMode) config.radioModel else config.forRxEndpoint().radioModel
-                                "RX $rx · TX ${config.radioModel} · ${config.catTransport}"
+                                fun describe(model: String): String {
+                                    val profile = com.rtbishop.look4sat.core.domain.model.radioModelDescriptor(model)
+                                    val caps = profile.capabilities
+                                    return "$model · ${profile.protocolFamily} · DATA=${caps.dataMode} · NFM=${caps.narrowFm}"
+                                }
+                                "RX ${describe(rx)}\nTX ${describe(config.radioModel)}\n${config.catTransport}"
                             },
                             catEvidence = "RX ${svc.rxTuning?.evidence ?: "—"} · TX ${svc.txTuning?.evidence ?: "—"}" +
                                 (svc.lastTuneMillis?.let { " · " + java.util.Date(it) } ?: ""),
