@@ -140,6 +140,6 @@ class RecordingPlaybackTest {
             AudioInputDevice("11:usb","USB",AudioDeviceInfo.TYPE_USB_DEVICE,true))}
         assertEquals(listOf("15:bottom","11:usb"),service(emptyList(),hub).sources().map {it.id})
         val config=defaultConfig().copy(radioAudio=RadioAudioSettings(backend=RadioAudioBackend.ANDROID_DEVICE,rxDeviceKey="15:back"))
-        assertEquals("15:back",service(emptyList(),hub,config).sources().single().id)
+        assertEquals(listOf("15:back","11:usb"),service(emptyList(),hub,config).sources().map {it.id})
     }
 }

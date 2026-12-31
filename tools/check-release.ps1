@@ -37,7 +37,7 @@ try {
         ':core:data:testDebugUnitTest', '--rerun',
         '--tests', '*Backup*Test', '--tests', '*Ft4*Test', '--tests', '*Jtty*Test',
         '--tests', '*Settings*Test', '--tests', '*Radio*Test', '--tests', '*ControllerTest',
-        '--tests', '*SatelliteControlRegressionTest', '--tests', '*IcomLan*Test', '--tests', '*RecordingServiceTest',
+        '--tests', '*SatelliteControlRegressionTest', '--tests', '*IcomLan*Test', '--tests', '*Recording*Test',
         '--tests', '*StationAltitudeTest', '--tests', '*AmSatRepositoryTest',
         '--tests', '*DatabaseRepoTest', '--tests', '*OrekitOrbitEngineTest.sixDigitCatalogNumberPropagatesWithinBundledCoverage',
         '--tests', '*Qso*Test', '--tests', '*Wavelog*Test', '--tests', '*LoTWKeyMaterialTest',
