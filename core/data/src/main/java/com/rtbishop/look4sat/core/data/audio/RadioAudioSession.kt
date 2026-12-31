@@ -79,20 +79,29 @@ class RadioAudioSession(
         RadioAudioDevice(deviceKey(it),it.productName.toString(),it.isSource)
     }
     // A radio AP can have no Internet, leaving mobile data as Android's default route.
-    // Bind only these three sockets and only for a directly attached subnet.
+    // Prefer direct Wi-Fi, then a system VPN route, then other Wi-Fi.
     @Suppress("DEPRECATION")
     private fun radioSocketBinder(address: InetAddress): (DatagramSocket) -> Unit {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val network = connectivity.allNetworks.firstOrNull { candidate ->
-            val caps = connectivity.getNetworkCapabilities(candidate) ?: return@firstOrNull false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                connectivity.getLinkProperties(candidate)?.routes?.any {
-                    !it.isDefaultRoute && it.matches(address) &&
-                        (Build.VERSION.SDK_INT < 29 || !it.hasGateway())
-                } == true
+        val candidates = connectivity.allNetworks.mapNotNull { network ->
+            connectivity.getNetworkCapabilities(network)?.let { network to it }
         }
-        wlanTrace(if (network == null) "route=system" else "route=Wi-Fi directly connected")
+        val wifi = candidates.filter { (_, caps) ->
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        }.map { it.first }
+        val direct = wifi.firstOrNull { candidate ->
+            connectivity.getLinkProperties(candidate)?.routes?.any {
+                !it.isDefaultRoute && it.matches(address) &&
+                    (Build.VERSION.SDK_INT < 29 || !it.hasGateway())
+            } == true
+        }
+        val network = when {
+            direct != null -> direct
+            candidates.any { it.second.hasTransport(NetworkCapabilities.TRANSPORT_VPN) } -> null
+            else -> checkNotNull(wifi.firstOrNull()) { "IC-705 WLAN: connect to Wi-Fi or VPN" }
+        }
+        wlanTrace(if (network == null) "route=system VPN" else "route=Wi-Fi direct=${direct!=null}")
         return { socket -> network?.bindSocket(socket) }
     }
 
@@ -204,6 +213,8 @@ class RadioAudioSession(
         return object: Ft4AudioOutput {
             override val latencyCompensationMillis=config.txLatencyMillis
             private var delegate: Ft4AudioOutput?=null
+            private var preparedInput: FloatArray?=null
+            private var preparedWire: FloatArray?=null
             override suspend fun prepareTransmit(automatic: Boolean) { this@RadioAudioSession.prepareTransmit(automatic) }
             override suspend fun prepare(samples: FloatArray) {
                 check(config==settings() && generation==transmitGeneration)
@@ -212,12 +223,20 @@ class RadioAudioSession(
                     delegate!!.prepare(samples)
                     status.update { it.copy(transmittingReady=true,route=config.txDeviceKey,error=null,phase=RadioAudioConnectionPhase.READY) }
                 }
+                if (config.backend==RadioAudioBackend.ICOM_WLAN) {
+                    preparedWire=withContext(Dispatchers.Default) {
+                        resampleForRadio(FloatArray(samples.size) { samples[it]*volume },rate)
+                    }
+                    preparedInput=samples
+                }
                 output=this
             }
             override suspend fun play(samples: FloatArray): Ft4AudioPlaybackResult {
                 check(config==settings() && generation==transmitGeneration) { "Audio configuration changed" }
                 return if(config.backend==RadioAudioBackend.ICOM_WLAN) {
-                    checkNotNull(lan).transmit(samples.map { it*volume }.toFloatArray(),rate)
+                    val wire = if (samples === preparedInput) checkNotNull(preparedWire)
+                        else resampleForRadio(FloatArray(samples.size) { samples[it]*volume },rate)
+                    checkNotNull(lan).transmit(wire,IcomLanProtocol.AUDIO_RATE)
                     Ft4AudioPlaybackResult(null,0)
                 } else checkNotNull(delegate).play(samples)
             }

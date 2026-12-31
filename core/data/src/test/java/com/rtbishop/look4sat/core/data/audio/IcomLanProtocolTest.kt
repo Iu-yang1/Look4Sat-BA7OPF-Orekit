@@ -16,8 +16,16 @@ class IcomLanProtocolTest {
     }
     @Test fun audioHeaderMatchesMixedEndianWireLayout() {
         val b=IcomLanProtocol.audio(0x01020304,0x11223344,0x1234,0x5678,byteArrayOf(0,0,0,-128))
-        assertEquals("1c000000000034120403020144332211800056780000000400000080",b.hex())
+        assertEquals("1c000000000034120403020144332211008056780000000400000080",b.hex())
         assertArrayEquals(floatArrayOf(0f,-1f),IcomLanProtocol.pcm(b),0f)
+    }
+    @Test fun onlyRadioPingMayOmitDeclaredLength() {
+        val ping = IcomLanProtocol.header(21, 1, 2, 3, 7)
+        IcomLanProtocol.le(ping).putInt(0, 0)
+        assertTrue(IcomLanProtocol.valid(ping))
+        assertFalse(IcomLanProtocol.valid(ping.copyOf(20)))
+        ping[4]=0
+        assertFalse(IcomLanProtocol.valid(ping))
     }
     @Test fun malformedAudioCannotEnterPcmStream() {
         val b=IcomLanProtocol.audio(1,2,1,1,byteArrayOf(0,0))

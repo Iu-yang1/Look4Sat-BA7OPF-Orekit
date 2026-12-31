@@ -23,7 +23,7 @@ internal class RoutedAudioHub(
     override val state: StateFlow<AudioHubState> = combine(local.state,session.state,settings.radioControlSettings) { mic,radio,config ->
         if(config.radioAudio.backend!=RadioAudioBackend.ICOM_WLAN) mic
         else if(radio.error!=null) AudioHubState.Failed(checkNotNull(radio.error))
-        else if(radio.receivingReady) AudioHubState.Capturing(48000,AudioSampleFormat.PCM_16,emptySet(),deviceName=radio.route)
+        else if(radio.receivingReady) AudioHubState.Capturing(IcomLanProtocol.AUDIO_RATE,AudioSampleFormat.PCM_16,emptySet(),deviceName=radio.route)
         else AudioHubState.Idle
     }.stateIn(scope,SharingStarted.Eagerly,AudioHubState.Idle)
     override val inputDevices=local.inputDevices

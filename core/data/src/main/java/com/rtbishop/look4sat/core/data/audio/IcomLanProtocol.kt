@@ -7,13 +7,17 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal object IcomLanProtocol {
+    // IC-705 wire interoperability: BBRSZY/ic-705-remote f18385b, UdpProtocol.kt.
+    const val AUDIO_RATE = 12000
     fun le(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
     fun be(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
     fun u16(b: ByteArray, at: Int) = le(b).getShort(at).toInt() and 65535
     fun header(size: Int, id: Int, remote: Int, seq: Int, type: Int = 0): ByteArray =
         ByteArray(size).also { le(it).putInt(0, size).putShort(4, type.toShort())
             .putShort(6, seq.toShort()).putInt(8, id).putInt(12, remote) }
-    fun valid(b: ByteArray) = b.size >= 16 && b.size <= 65507 && le(b).getInt(0) == b.size
+    fun valid(b: ByteArray) = b.size >= 16 && b.size <= 65507 &&
+        (le(b).getInt(0) == b.size ||
+            (b.size == 21 && u16(b,4) == 7 && le(b).getInt(0) == 0))
     private val table = intArrayOf(
         0x47,0x5d,0x4c,0x42,0x66,0x20,0x23,0x46,0x4e,0x57,0x45,0x3d,0x67,0x76,0x60,0x41,0x62,0x39,0x59,0x2d,0x68,0x7e,
         0x7c,0x65,0x7d,0x49,0x29,0x72,0x73,0x78,0x21,0x6e,0x5a,0x5e,0x4a,0x3e,0x71,0x2c,0x2a,0x54,0x3c,0x3a,0x63,0x4f,
@@ -31,11 +35,11 @@ internal object IcomLanProtocol {
         header(size,id,remote,seq).also { b ->
             be(b).putInt(16,size-16).putShort(22,inner.toShort())
             b[20]=1; b[21]=request.toByte()
-            le(b).putShort(26,tokenRequest.toShort()).putInt(28,token)
+            be(b).putShort(26,tokenRequest.toShort()).putInt(28,token)
         }
     fun audio(id: Int, remote: Int, seq: Int, audioSeq: Int, pcm: ByteArray) =
         header(24+pcm.size,id,remote,seq).also { b ->
-            le(b).putShort(16,0x80.toShort())
+            be(b).putShort(16,0x80.toShort())
             be(b).putShort(18,audioSeq.toShort()).putShort(22,pcm.size.toShort())
             pcm.copyInto(b,24)
         }

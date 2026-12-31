@@ -69,6 +69,7 @@ class IcomLanSessionTest {
                 assertTrue("duration=$elapsed",elapsed in 5000..6500)
                 withTimeout(2000) { while(radio.audioPackets.size<504) delay(10) }
                 assertEquals(504,radio.audioPackets.size)
+                assertTrue(radio.audioPackets.all { (_, b) -> b.size==264 && b[16].toInt()==0 && b[17]==0x80.toByte() })
                 assertEquals(0,radio.duplicateAudioEnvelopeSequences)
             } finally { client.close() }
         }
@@ -114,7 +115,7 @@ class IcomLanSessionTest {
                 "user" to "pass",this,allowLoopback=true)
             try {
                 val failure=runCatching { withTimeout(3000) { client.open() } }.exceptionOrNull()
-                assertEquals("Icom network login rejected",failure?.message)
+                assertTrue(failure?.message?.startsWith("Icom network login rejected")==true)
                 assertTrue(radio.audioPackets.isEmpty())
             }
             finally { client.close() }
@@ -140,12 +141,12 @@ class IcomLanSessionTest {
             try {
                 withTimeout(6000) { client.open() }
                 assertTrue(radio.validLogin.get())
-                assertTrue(client.state.value.receivingReady)
+                assertTrue(withTimeout(2000) { client.state.first { it.receivingReady } }.receivingReady)
             } finally { client.close() }
         }
     }
-    @Test fun radioWithoutReadyEchoUsesOneNetworkForAllThreeSockets() = runBlocking {
-        FakeRadio(noEcho=true).use { radio ->
+    @Test fun clientInitiatedConnInfoUsesOneNetworkAndOpensWithoutPcm() = runBlocking {
+        FakeRadio(clientFirst=true).use { radio ->
             val ports = mutableSetOf<Int>()
             val client=IcomLanSession(RadioAudioSettings(RadioAudioBackend.ICOM_WLAN,
                 host="127.0.0.1",controlPort=radio.port,networkCat=true),"user" to "pass",this,
@@ -162,9 +163,20 @@ class IcomLanSessionTest {
             } finally { client.close() }
         }
     }
+    @Test fun unsolicitedBusyConnInfoStopsBeforeOpeningStreams() = runBlocking {
+        FakeRadio(busy=true).use { radio ->
+            val client=IcomLanSession(RadioAudioSettings(RadioAudioBackend.ICOM_WLAN,
+                host="127.0.0.1",controlPort=radio.port),"user" to "pass",this,allowLoopback=true)
+            try {
+                val error=runCatching { withTimeout(3000) { client.open() } }.exceptionOrNull()
+                assertTrue(error?.message?.contains("busy")==true)
+                assertFalse(client.isConnected)
+            } finally { client.close() }
+        }
+    }
     private class FakeRadio(private val reject: Boolean=false,private val rejectRenewal:Boolean=false,
-        private val dropFirst:Boolean=false, private val noEcho:Boolean=false): AutoCloseable {
-        private val sockets=List(3) { DatagramSocket(InetSocketAddress("127.0.0.1",0)).apply { soTimeout=100 } }
+        private val dropFirst:Boolean=false, private val clientFirst:Boolean=false, private val busy:Boolean=false): AutoCloseable {
+        private val sockets=List(3) { DatagramSocket(InetSocketAddress("127.0.0.1",0)).apply { soTimeout=20 } }
         val port=sockets[0].localPort
         val validLogin=AtomicBoolean(false)
         val audioPackets=CopyOnWriteArrayList<Pair<Long,ByteArray>>()
@@ -173,53 +185,73 @@ class IcomLanSessionTest {
         private val running=AtomicBoolean(true)
         private val threads=sockets.mapIndexed { index,socket -> Thread {
             var target: SocketAddress?=null;var peer=0;var seq=1;var lastAudio=0L;var audioSequence=0
+            var renewals=0
             var droppedReady=false
             var firstLogin:ByteArray?=null
             val receivedSequences=mutableSetOf<Int>()
             while(running.get()) try {
-                val packet=DatagramPacket(ByteArray(8192),8192);socket.receive(packet)
-                target=packet.socketAddress
-                val b=packet.data.copyOf(packet.length);val p=ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
-                peer=p.getInt(8)
-                if(index==2 && p.getShort(4).toInt()==0 && !receivedSequences.add(p.getShort(6).toInt() and 65535)) duplicateAudioEnvelopeSequences++
+                val packet=DatagramPacket(ByteArray(8192),8192)
+                val received=try { socket.receive(packet); true } catch (_: SocketTimeoutException) {
+                    if(index!=2 || target==null || clientFirst) continue
+                    false
+                }
+                if (received) target=packet.socketAddress
+                val b=if(received) packet.data.copyOf(packet.length) else byteArrayOf();val p=ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+                if (received) peer=p.getInt(8)
+                if(received && index==2 && p.getShort(4).toInt()==0 && !receivedSequences.add(p.getShort(6).toInt() and 65535)) duplicateAudioEnvelopeSequences++
                 fun response(size:Int,type:Int=0):ByteArray=ByteArray(size).also {
                     ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(0,size).putShort(4,type.toShort())
                         .putShort(6,(seq++).toShort()).putInt(8,0x1020304+index).putInt(12,peer)
                 }
                 fun send(data:ByteArray) { socket.send(DatagramPacket(data,data.size,target)) }
-                when(p.getShort(4).toInt()) {
-                    3 -> if (noEcho && index>0) send(response(21,7)) else send(response(16,4))
-                    6 -> if(noEcho) continue else if(dropFirst && !droppedReady) droppedReady=true else send(response(16,6))
+                if (received) when(p.getShort(4).toInt()) {
+                    3 -> send(response(16,4))
+                    6 -> if(dropFirst && !droppedReady) droppedReady=true else send(response(16,6))
                     7 -> if(b[16]==0.toByte()) send(response(21,7).also { it[16]=1;b.copyInto(it,17,17,21) })
                     0 -> when {
                         index==0 && b.size==128 -> {
                             if(dropFirst && firstLogin==null) { firstLogin=b; continue }
                             validLogin.set((!dropFirst || b.contentEquals(firstLogin)) &&
                                 p.getShort(6).toInt()==1 && b[22].toInt()==0 && b[23].toInt()==0x30 &&
-                                (peer and 65535)==packet.port && b.copyOfRange(64,68).contentEquals(byteArrayOf(0x5c,0x22,0x55,0x5c)))
+                                peer!=0 && b.copyOfRange(64,68).contentEquals(byteArrayOf(0x5c,0x22,0x55,0x5c)))
                             send(response(96).also {
-                                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(26,if(reject) 0 else p.getShort(26)).putInt(28,0x76543210)
+                                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(26,0).putInt(28,0x76543210)
                                     .putInt(48,if(reject) 0xfeffffff.toInt() else 0)
                             })
-                            if(!reject) send(response(0xa8).also {
-                                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(64,1).putShort(0x42+0x53,0x1f).putShort(0x42+0x55,0x1f)
-                                "IC-705".toByteArray().copyInto(it,0x42+16)
+                        }
+                        index==0 && b.size==64 && b[21].toInt()==2 -> {
+                            if (!clientFirst) send(response(144).also {
+                                for(i in 32..63) it[i]=i.toByte()
+                                "IC-705".toByteArray().copyInto(it,64)
+                                if (busy) it[96]=1
                             })
                         }
-                        index==0 && b.size==64 && b[21]==5.toByte() -> send(response(64).also {
-                            it[20]=2;it[21]=5
-                            ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(48,if(rejectRenewal) -1 else 0)
-                        })
-                        index==0 && b.size==144 -> send(response(80).also {
-                            ByteBuffer.wrap(it).order(ByteOrder.BIG_ENDIAN).putShort(66,sockets[1].localPort.toShort()).putShort(70,sockets[2].localPort.toShort())
-                        })
+                        index==0 && b.size==64 && b[21].toInt()==5 -> {
+                            renewals++
+                            send(response(64).also {
+                                it[20]=2;it[21]=5
+                                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN)
+                                    .putInt(48,if(rejectRenewal && renewals>1) -1 else 0)
+                            })
+                        }
+                        index==0 && b.size==144 -> {
+                            val be=ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
+                            if (renewals==0 || be.getInt(116)!=12000 || be.getInt(120)!=12000 ||
+                                be.getInt(132)!=240 || be.getInt(124)==be.getInt(128)) continue
+                            if (!clientFirst && ((32..63).any { b[it]!=it.toByte() } ||
+                                    String(b,64,6,Charsets.US_ASCII)!="IC-705")) continue
+                            if (clientFirst) send(response(144))
+                            send(response(80).also {
+                                ByteBuffer.wrap(it).order(ByteOrder.BIG_ENDIAN).putShort(66,sockets[1].localPort.toShort()).putShort(70,sockets[2].localPort.toShort())
+                            })
+                        }
                         index==1 && b.size>21 && b[16]==0xc1.toByte() -> civWrites+=b.copyOfRange(21,b.size)
                         index==2 && b.size>24 -> audioPackets+=System.nanoTime() to b
                     }
                 }
-                if(index==2 && System.nanoTime()-lastAudio>10_000_000) {
-                    send(response(24+960).also { audio ->
-                        ByteBuffer.wrap(audio).order(ByteOrder.BIG_ENDIAN).putShort(18,(audioSequence++).toShort()).putShort(22,960)
+                if(!clientFirst && index==2 && System.nanoTime()-lastAudio>10_000_000) {
+                    send(response(24+480).also { audio ->
+                        ByteBuffer.wrap(audio).order(ByteOrder.BIG_ENDIAN).putShort(18,(audioSequence++).toShort()).putShort(22,480)
                     });lastAudio=System.nanoTime()
                 }
             } catch(_:SocketTimeoutException) { } catch(_:SocketException) { break }
