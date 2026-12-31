@@ -10,7 +10,7 @@ class ReleaseCheckContracts(unittest.TestCase):
     def test_localized_credits_and_language_picker(self):
         resources = ROOT / "core/presentation/src/main/res"
         keys = {e.attrib["name"] for e in ET.parse(resources / "values/credits.xml").getroot()}
-        self.assertTrue({"credit_maintainer", "credit_ba7ndz", "language_system", "language_app"} <= keys)
+        self.assertTrue({"credit_maintainer", "credit_details", "credit_ba7ndz", "language_system", "language_app"} <= keys)
         for suffix in ("", "-es", "-ru", "-si", "-tr", "-uk", "-zh", "-b+zh+Hant"):
             entries = ET.parse(resources / ("values" + suffix) / "credits.xml").getroot()
             self.assertCountEqual(keys, [e.attrib["name"] for e in entries], suffix)

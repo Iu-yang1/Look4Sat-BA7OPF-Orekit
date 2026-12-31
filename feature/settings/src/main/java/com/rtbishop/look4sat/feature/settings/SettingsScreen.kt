@@ -42,6 +42,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -99,14 +104,10 @@ import com.rtbishop.look4sat.core.domain.repository.IContainerProvider
 import com.rtbishop.look4sat.core.domain.repository.CompassAccuracy
 import com.rtbishop.look4sat.core.domain.repository.WavelogSyncMode
 import com.rtbishop.look4sat.core.presentation.CardButton
-import com.rtbishop.look4sat.core.presentation.IconCard
 import com.rtbishop.look4sat.core.presentation.MainTheme
-import com.rtbishop.look4sat.core.presentation.PrimaryIconCard
 import com.rtbishop.look4sat.core.presentation.R
 import com.rtbishop.look4sat.core.presentation.ScreenColumn
 import com.rtbishop.look4sat.core.presentation.SharedDialog
-import com.rtbishop.look4sat.core.presentation.TopBar
-import com.rtbishop.look4sat.core.presentation.infiniteMarquee
 import com.rtbishop.look4sat.core.presentation.isVerticalLayout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -409,73 +410,9 @@ private fun SettingsScreen(
         )
     }
 
-    // URLs for top bar
-    val uriHandler = LocalUriHandler.current
-    val upstreamTitle = stringResource(R.string.prefs_upstream_title)
-    val upstreamUrl = stringResource(R.string.prefs_upstream_url)
-    val gitHubTitle = stringResource(R.string.prefs_github_title)
-    val gitHubUrl = stringResource(R.string.prefs_github_url)
-    val licenseUrl = stringResource(R.string.prefs_license_url)
-    val privacyUrl = stringResource(R.string.prefs_privacy_url)
-    val safeOpenUri: (String) -> Unit = { url ->
-        try { uriHandler.openUri(url) } catch (_: Exception) {}
-    }
-
     ScreenColumn(
         removeLightThemePanelBackground = true,
-        topBar = { isVerticalLayout ->
-            if (isVerticalLayout) {
-                TopBar {
-                    TopCard(
-                        onClick = { showUpdateChecker = true },
-                        version = uiState.appVersionName,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                TopBar {
-                    Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BotCard(
-                            onClick = { safeOpenUri(upstreamUrl) },
-                            resId = R.drawable.ic_github,
-                            text = upstreamTitle,
-                            modifier = Modifier.weight(1f)
-                        )
-                        BotCard(
-                            onClick = { safeOpenUri(gitHubUrl) },
-                            resId = R.drawable.ic_github,
-                            text = gitHubTitle,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    IconCard(action = { safeOpenUri(licenseUrl) }, resId = R.drawable.ic_license)
-                    IconCard(action = { safeOpenUri(privacyUrl) }, resId = R.drawable.ic_policy)
-                }
-            } else {
-                TopBar {
-                    TopCard(
-                        onClick = { showUpdateChecker = true },
-                        version = uiState.appVersionName,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BotCard(
-                            onClick = { safeOpenUri(upstreamUrl) },
-                            resId = R.drawable.ic_github,
-                            text = upstreamTitle,
-                            modifier = Modifier.weight(1f)
-                        )
-                        BotCard(
-                            onClick = { safeOpenUri(gitHubUrl) },
-                            resId = R.drawable.ic_github,
-                            text = gitHubTitle,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    IconCard(action = { safeOpenUri(licenseUrl) }, resId = R.drawable.ic_license)
-                    IconCard(action = { safeOpenUri(privacyUrl) }, resId = R.drawable.ic_policy)
-                }
-            }
-        }
+        topBar = { SettingsHeader(uiState.appVersionName) { showUpdateChecker = true } }
     ) { _ ->
         val isVerticalLayout = isVerticalLayout()
         val wavelogMode = uiState.logbookSyncProvider == com.rtbishop.look4sat.core.domain.model.LogbookSyncProvider.WAVELOG
@@ -642,7 +579,7 @@ private fun SettingsScreen(
                 }
             }
             item { ProjectWikiCard(onClick = { showProjectWiki = true }) }
-            item { CreditsPanel() }
+            item(span = { GridItemSpan(maxLineSpan) }) { CreditsPanel() }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 CardButton(
                     onClick = { showUpdateChecker = true },
@@ -655,7 +592,7 @@ private fun SettingsScreen(
 }
 
 @Composable
-internal fun CollapsibleSettingsSection(
+private fun CollapsibleSettingsSection(
     titleResId: Int,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -1484,53 +1421,46 @@ private fun ProjectWikiCard(onClick: () -> Unit, modifier: Modifier = Modifier) 
 private fun CardCreditsPreview() = MainTheme { CreditsPanel() }
 
 @Composable
-private fun TopCard(onClick: () -> Unit, modifier: Modifier = Modifier, version: String) {
-    ElevatedCard(modifier = modifier) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .height(48.dp)
-                .clickable { onClick() }) {
-            Spacer(Modifier)
-            Icon(
-                painter = painterResource(id = R.drawable.ic_satellites),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = stringResource(R.string.prefs_app_title, version),
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp)
-                    .infiniteMarquee()
-            )
+private fun SettingsHeader(version: String, onUpdate: () -> Unit) {
+    val uri = LocalUriHandler.current
+    val github = stringResource(R.string.prefs_github_url)
+    var open by remember { mutableStateOf(false) }
+    fun visit(url: String) {
+        open = false
+        try { uri.openUri(url) } catch (_: IllegalArgumentException) {
+            // The device may have no browser.
         }
     }
-}
-
-@Composable
-private fun BotCard(onClick: () -> Unit, resId: Int, text: String, modifier: Modifier = Modifier) {
-    ElevatedCard(modifier = modifier) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = onUpdate).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .height(48.dp)
-                .clickable { onClick() }) {
-            Spacer(Modifier)
-            Icon(painter = painterResource(id = resId), contentDescription = null)
-            Text(
-                text = text,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp)
-                    .infiniteMarquee()
-            )
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(painterResource(R.drawable.ic_satellites), null, tint = MaterialTheme.colorScheme.primary)
+            Column {
+                Text("Look4Sat", style = MaterialTheme.typography.titleMedium)
+                Text("v$version", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        IconButton(onClick = { visit(github) }) {
+            Icon(painterResource(R.drawable.ic_github), stringResource(R.string.prefs_github_title))
+        }
+        Box {
+            IconButton(onClick = { open = true }) {
+                Icon(painterResource(R.drawable.ic_more), stringResource(R.string.nav_more))
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                listOf(
+                    R.string.prefs_upstream_title to R.string.prefs_upstream_url,
+                    R.string.prefs_license_title to R.string.prefs_license_url,
+                    R.string.prefs_privacy_title to R.string.prefs_privacy_url
+                ).forEach { (label, target) ->
+                    val url = stringResource(target)
+                    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { visit(url) })
+                }
+            }
         }
     }
 }

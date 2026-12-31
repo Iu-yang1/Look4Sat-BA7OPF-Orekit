@@ -1,6 +1,27 @@
 package com.rtbishop.look4sat.feature.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.rtbishop.look4sat.core.presentation.SharedDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,76 +46,145 @@ private const val OREKIT = "https://www.orekit.org/"
 
 @Composable
 internal fun CreditsPanel() {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.prefs_outro_title), style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary)
-        CreditSection(R.string.credit_development, true) {
+    var details by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.prefs_outro_title), Modifier.weight(1f).semantics { heading() },
+                    style = type.titleLarge, fontWeight = FontWeight.SemiBold)
+                OrbitMark()
+            }
             Credit("BG5JSU (Iu-yang1)", R.string.credit_maintainer, "https://github.com/Iu-yang1")
-            Text(stringResource(R.string.credit_work), style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outlineVariant)
+            Text(stringResource(R.string.credit_thanks), Modifier.semantics { heading() },
+                style = type.titleSmall, color = colors.onSurfaceVariant)
+            Contributor("BA7OPF", R.string.credit_ba7opf, UPSTREAM)
+            Contributor("BH2VSQ", R.string.credit_bh2vsq, "https://github.com/BH2VSQ")
+            Contributor("BG7NTA", R.string.credit_bg7nta)
+            Contributor("BA7NDZ", R.string.credit_ba7ndz)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outlineVariant)
+            Text(stringResource(R.string.credit_message), style = type.bodyMedium)
+            Text("73 de BG5JSU", Modifier.align(Alignment.End).padding(top = 8.dp),
+                style = type.titleSmall, fontFamily = FontFamily.Monospace, color = colors.primary)
+            TextButton(onClick = { details = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.credit_details))
+            }
         }
-        CreditSection(R.string.credit_thanks, true) {
-            Credit("BA7OPF (atsunatsu)", R.string.credit_ba7opf, UPSTREAM)
-            Credit("BH2VSQ", R.string.credit_bh2vsq, "https://github.com/BH2VSQ")
-            Credit("BG7NTA", R.string.credit_bg7nta)
-            Credit("BA7NDZ", R.string.credit_ba7ndz)
-        }
-        CreditSection(R.string.credit_projects) {
-            Credit("Arty Bishop (rt-bishop)", R.string.credit_original, ORIGINAL)
-            Credit("CS GROUP, Orekit, Hipparchus (Apache-2.0)", R.string.credit_orbits, OREKIT)
-            Credit("JL1NIE (mfsk-core)", R.string.credit_mfsk, "https://github.com/jl1nie/mfsk-core")
-            Credit("K1JT / WSJT-X", R.string.credit_wsjt, "https://wsjt.sourceforge.io/wsjtx.html")
-            Credit("BBRSZY (ic-705-remote)", R.string.credit_wlan, "https://github.com/BBRSZY/ic-705-remote")
-            Credit("David A. B. Johnson, Dave Moten (predict4java)", url = "https://github.com/davidmoten/predict4java")
-            Credit("Alexandru Csete (Gpredict)", url = "https://github.com/csete/gpredict")
-            Credit("xdsopl / Robot36", R.string.credit_sstv, "https://github.com/xdsopl/robot36")
-        }
-        CreditSection(R.string.credit_data) {
-            Credit("Dr. T. S. Kelso / CelesTrak", R.string.credit_tle, "https://celestrak.org/")
-            Credit("NASA", R.string.credit_iss, "https://www.nasa.gov/international-space-station/")
-            Credit("AMSAT", R.string.credit_amsat, "https://www.amsat.org/")
-            Credit("Libre Space Foundation / SatNOGS", R.string.credit_satnogs, "https://satnogs.org/")
-            Credit("ARRL / LoTW", R.string.credit_lotw, "https://lotw.arrl.org/")
-            Credit("Wavelog", R.string.credit_log, "https://www.wavelog.org/")
-            Credit("OpenStreetMap", R.string.credit_osm, "https://www.openstreetmap.org/copyright")
-            Credit(stringResource(R.string.credit_tianditu), R.string.credit_maps, "https://www.tianditu.gov.cn/")
-        }
-        CreditSection(R.string.credit_community, true) {
-            Text(stringResource(R.string.credit_message), style = MaterialTheme.typography.bodyMedium)
-            Credit("73 de BG5JSU")
-        }
-        CreditSection(R.string.credit_license) {
-            Text(stringResource(R.string.credit_notice), style = MaterialTheme.typography.bodySmall)
-            Credit(stringResource(R.string.credit_home), url = PROJECT)
-            Credit("BA7OPF / Look4Sat", url = UPSTREAM)
-            Credit("rt-bishop / Look4Sat", url = ORIGINAL)
-            Credit("Orekit", url = OREKIT)
-            Credit("GNU GPL v3.0", url = "https://www.gnu.org/licenses/gpl-3.0.html")
+    }
+    if (details) SharedDialog(
+        title = stringResource(R.string.prefs_outro_title),
+        onDismissRequest = { details = false },
+        onCancel = { details = false },
+        cancelText = stringResource(R.string.maintenance_back)
+    ) { padding ->
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = padding, vertical = 12.dp)) {
+            CreditSection(R.string.credit_development) {
+                Credit("BG5JSU (Iu-yang1)", R.string.credit_maintainer, "https://github.com/Iu-yang1")
+                stringResource(R.string.credit_work).lines().forEach { line ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("-", color = colors.primary)
+                        Text(line.removePrefix("- "), style = type.bodyMedium)
+                    }
+                }
+            }
+            CreditSection(R.string.credit_projects) {
+                Credit("Arty Bishop (rt-bishop)", R.string.credit_original, ORIGINAL)
+                Credit("CS GROUP, Orekit, Hipparchus (Apache-2.0)", R.string.credit_orbits, OREKIT)
+                Credit("JL1NIE (mfsk-core)", R.string.credit_mfsk, "https://github.com/jl1nie/mfsk-core")
+                Credit("K1JT / WSJT-X", R.string.credit_wsjt, "https://wsjt.sourceforge.io/wsjtx.html")
+                Credit("BBRSZY (ic-705-remote)", R.string.credit_wlan, "https://github.com/BBRSZY/ic-705-remote")
+                Credit("David A. B. Johnson, Dave Moten (predict4java)", url = "https://github.com/davidmoten/predict4java")
+                Credit("Alexandru Csete (Gpredict)", url = "https://github.com/csete/gpredict")
+                Credit("xdsopl / Robot36", R.string.credit_sstv, "https://github.com/xdsopl/robot36")
+            }
+            CreditSection(R.string.credit_data) {
+                Credit("Dr. T. S. Kelso / CelesTrak", R.string.credit_tle, "https://celestrak.org/")
+                Credit("NASA", R.string.credit_iss, "https://www.nasa.gov/international-space-station/")
+                Credit("AMSAT", R.string.credit_amsat, "https://www.amsat.org/")
+                Credit("Libre Space Foundation / SatNOGS", R.string.credit_satnogs, "https://satnogs.org/")
+                Credit("ARRL / LoTW", R.string.credit_lotw, "https://lotw.arrl.org/")
+                Credit("Wavelog", R.string.credit_log, "https://www.wavelog.org/")
+                Credit("OpenStreetMap", R.string.credit_osm, "https://www.openstreetmap.org/copyright")
+                Credit(stringResource(R.string.credit_tianditu), R.string.credit_maps, "https://www.tianditu.gov.cn/")
+            }
+            CreditSection(R.string.credit_license) {
+                Text(stringResource(R.string.credit_notice), style = MaterialTheme.typography.bodySmall)
+                Credit(stringResource(R.string.credit_home), url = PROJECT)
+                Credit("BA7OPF (atsunatsu) / Look4Sat", url = UPSTREAM)
+                Credit("rt-bishop / Look4Sat", url = ORIGINAL)
+                Credit("Orekit", url = OREKIT)
+                Credit("GNU GPL v3.0", url = "https://www.gnu.org/licenses/gpl-3.0.html")
+            }
         }
     }
 }
 
 @Composable
-private fun CreditSection(title: Int, initial: Boolean = false, content: @Composable () -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(initial) }
-    CollapsibleSettingsSection(title, expanded, { expanded = !expanded }) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            content()
+private fun OrbitMark() {
+    val ink = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.size(80.dp, 48.dp)) {
+        val stroke = Stroke(1.3.dp.toPx())
+        drawCircle(ink.copy(alpha = .12f), size.height * .36f)
+        drawCircle(ink.copy(alpha = .6f), size.height * .36f, style = stroke)
+        rotate(-23f) {
+            drawOval(ink, Offset(size.width * .05f, size.height * .33f),
+                size.copy(width = size.width * .9f, height = size.height * .34f), style = stroke)
+            drawCircle(ink, 3.dp.toPx(), Offset(size.width * .95f, center.y))
         }
     }
 }
 
 @Composable
-private fun Credit(name: String, detail: Int? = null, url: String? = null) {
+private fun Contributor(call: String, detail: Int, url: String? = null) {
+    val link = creditLink(url)
+    BoxWithConstraints(link.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart) {
+        val scale = LocalDensity.current.fontScale
+        val name: @Composable () -> Unit = {
+            Text(call, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        val description: @Composable () -> Unit = { Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium) }
+        if (maxWidth < 260.dp * scale) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { name(); description() }
+        } else {
+            Row {
+                Column(Modifier.width(76.dp * scale)) { name() }
+                description()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditSection(title: Int, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(title), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        HorizontalDivider()
+        content()
+    }
+}
+
+@Composable
+private fun creditLink(url: String?): Modifier {
     val uri = LocalUriHandler.current
-    val link = if (url == null) Modifier else Modifier.clickable {
+    return if (url == null) Modifier else Modifier.clickable {
         try {
             uri.openUri(url)
         } catch (_: IllegalArgumentException) {
             // No browser is installed.
         }
     }
-    Column(link.fillMaxWidth().padding(vertical = 4.dp)) {
+}
+
+@Composable
+private fun Credit(name: String, detail: Int? = null, url: String? = null) {
+    Column(creditLink(url).fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.Center) {
         Text(name, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-        if (detail != null) Text(stringResource(detail), style = MaterialTheme.typography.bodySmall)
+        if (detail != null) Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium)
     }
 }
