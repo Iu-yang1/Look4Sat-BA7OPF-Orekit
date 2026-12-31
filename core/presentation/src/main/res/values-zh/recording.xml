@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="recording_microphone_required">请允许麦克风权限以录制此输入</string>
+    <string name="recording_external_input">外部线路输入</string>
+    <string name="recording_monitor">手机扬声器实时监听</string>
+    <string name="recording_monitor_failed">监听已停止，录音仍在继续。</string>
 </resources>

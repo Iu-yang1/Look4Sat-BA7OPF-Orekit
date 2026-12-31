@@ -41,6 +41,24 @@ class RecordingServiceTest {
         override suspend fun selectInputDevice(deviceKey:String?)=Unit
         override suspend fun stopAll()=Unit
     }
+    @Test fun configuredUsbDoesNotHideLineInputOrExposeBluetoothSco() = runTest {
+        val hub = Hub()
+        hub.inputDevices.value = listOf(
+            AudioInputDevice("5:line", "Line", android.media.AudioDeviceInfo.TYPE_LINE_ANALOG, true),
+            AudioInputDevice("11:usb", "USB", android.media.AudioDeviceInfo.TYPE_USB_DEVICE, true),
+            AudioInputDevice("7:sco", "SCO", android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, true))
+        val config = MutableStateFlow(RadioControlSettings(true, RadioControlSettings.MODEL_ICOM_IC705,
+            "", "", "", "", 19200).copy(radioAudio = RadioAudioSettings(RadioAudioBackend.ANDROID_DEVICE,
+            rxDeviceKey = "11:usb")))
+        val settings = stub<ISettingsRepo> { if (it == "getRadioControlSettings") config else null }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val service = RecordingService(RuntimeEnvironment.getApplication(), backgroundScope, settings, hub, hub,
+            N76ReceivePcmBus(), { RadioAudioState() }, { error("No CAT needed") }, dispatcher, dispatcher, temp.root)
+        assertEquals(listOf("11:usb", "5:line"), service.sources().map { it.id })
+        service.setMonitoring(true)
+        assertFalse(service.state.value.monitoring)
+    }
+
     @Test fun backupRotationFinalizesSegmentWithoutOpeningAnotherCapture() = runTest {
         val hub = Hub()
         val dispatcher = StandardTestDispatcher(testScheduler)

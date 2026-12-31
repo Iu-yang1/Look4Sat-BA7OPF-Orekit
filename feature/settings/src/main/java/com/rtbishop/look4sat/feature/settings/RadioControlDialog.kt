@@ -621,6 +621,12 @@ fun RadioControlDialog(
         )
     }
     val subpageOpen = bluetoothTarget.isNotEmpty() || showAudioSettings || showHandsetSettings
+    val networkAccess = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            connectAfterSave = true
+            onAccept()
+        } else android.widget.Toast.makeText(context, R.string.prefs_net_perm_error, android.widget.Toast.LENGTH_SHORT).show()
+    }
     val backToCat = {
         if (showHandsetSettings) showHandsetSettings=false
         else if (showAudioSettings) {
@@ -1222,7 +1228,16 @@ fun RadioControlDialog(
                 Text("TX: " + stringResource(if (trackingState.txConnected) R.string.cat_connected else R.string.cat_disconnected))
                 if (!isSingleRadio) Text("RX: " + stringResource(if (trackingState.rxConnected) R.string.cat_connected else R.string.cat_disconnected))
                 trackingState.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (onConnect != null) Button(onClick = { connectAfterSave = true; onAccept() },
+                if (onConnect != null) Button(onClick = {
+                    if (audioSettings.networkCat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) !=
+                            PackageManager.PERMISSION_GRANTED) {
+                        networkAccess.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                    } else {
+                        connectAfterSave = true
+                        onAccept()
+                    }
+                },
                     enabled = enabled.value && !frequencyLocked && !trackingState.commandBusy,
                     modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cat_save_connect)) }
                 if (onDisconnect != null && (trackingState.txConnected || trackingState.rxConnected)) {

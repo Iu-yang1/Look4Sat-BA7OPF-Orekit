@@ -27,6 +27,22 @@ class SatelliteTypeSettingsMigrationTest {
     )
 
     @Test
+    fun retiredAmsatUrlKeepsItsFlagAndDoesNotDuplicateTheNewFeed() {
+        val old = "https://amsat.org/tle/current/nasabare.txt"
+        val current = "https://orbdata.amsat.org/gpdata/AMSAT-GeneralPerturbations.tle"
+        val custom = "https://example.org/my.tle"
+        prefs.edit().putString("satelliteUrls", "$custom\n$old")
+            .putString("satelliteEnabled", "true,false").commit()
+        val migrated = repo().dataSourcesSettings.value
+        assertEquals(listOf(custom, current), migrated.satelliteUrls.take(2))
+        assertEquals(listOf(true, false), migrated.satelliteEnabled.take(2))
+        prefs.edit().putString("satelliteUrls", "$old\n$custom\n$current")
+            .putString("satelliteEnabled", "true,true,false").commit()
+        assertEquals(listOf(custom, current), repo().dataSourcesSettings.value.satelliteUrls)
+        assertEquals(listOf(true, false), repo().dataSourcesSettings.value.satelliteEnabled)
+    }
+
+    @Test
     fun issOemSourceIsAppendedOnceWithoutChangingExistingFlagsOrOrdering() {
         val urls = listOf("https://example.org/one.txt", "https://example.org/two.csv")
         val nasa = com.rtbishop.look4sat.core.domain.source.Sources.issOemUrl

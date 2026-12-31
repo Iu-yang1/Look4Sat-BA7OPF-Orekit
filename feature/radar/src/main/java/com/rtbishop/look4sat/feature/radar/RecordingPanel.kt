@@ -117,7 +117,9 @@ internal fun RecordingPanel(satellite: String,passAos: Long?,providedRecorder: I
                     verticalAlignment=Alignment.CenterVertically) {
                     RadioButton(selected=displaySourceId==source.id,onClick={selectSource(source.id)},enabled=enabled)
                     Text(source.name+if(source.kind==RecordingSourceKind.MICROPHONE)
-                        " · "+stringResource(R.string.recording_microphone) else "")
+                        " · "+stringResource(R.string.recording_microphone)
+                        else if (source.kind == RecordingSourceKind.DEVICE)
+                            " · " + stringResource(R.string.recording_external_input) else "")
                 }
             }
             if(sources.isEmpty()) Text(stringResource(R.string.recording_no_source))
@@ -125,6 +127,14 @@ internal fun RecordingPanel(satellite: String,passAos: Long?,providedRecorder: I
                 Text("${state.source?.name.orEmpty()} · ${state.durationMillis/60000}:${(state.durationMillis/1000%60).toString().padStart(2,'0')}",style=MaterialTheme.typography.titleMedium)
                 if(state.sampleRate>0) Text("${state.sampleRate} Hz · PCM16 · "+stringResource(R.string.recording_mono))
                 Text(state.fileName,style=MaterialTheme.typography.bodySmall)
+                if (state.phase == RecordingPhase.RECORDING && state.source?.kind != RecordingSourceKind.MICROPHONE) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.recording_monitor), Modifier.weight(1f))
+                        Switch(checked = state.monitoring, onCheckedChange = recorder::setMonitoring)
+                    }
+                    if (state.monitorFailed) Text(stringResource(R.string.recording_monitor_failed),
+                        color = MaterialTheme.colorScheme.error)
+                }
                 Button(onClick={operation {recorder.stop()}},modifier=Modifier.fillMaxWidth()) {Text(stringResource(R.string.recording_stop))}
             } else Button(onClick={
                 val source=selectedSource ?: return@Button

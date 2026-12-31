@@ -2,8 +2,6 @@
 package com.rtbishop.look4sat.core.data.audio
 
 import com.rtbishop.look4sat.core.domain.audio.*
-import com.rtbishop.look4sat.core.domain.model.RadioControlSettings
-import com.rtbishop.look4sat.core.data.framework.RadioTransport
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -31,10 +29,16 @@ internal class IcomLanSession(
     private var ready=CompletableDeferred<Unit>()
     private var token=0
     private val tokenRequest=SecureRandom().nextInt(65536)
-    private var inner=0
+    private var inner=0x30 // wfview icomUdpBase::authSeq
+    private val serialReady = CompletableDeferred<Unit>()
+    private var login: ByteArray? = null
+    private var loginSentAt = 0L
+    private var loginRetries = 0
+    @Volatile private var stage = "discovery"
     private var capability: ByteArray?=null
     private var authenticated=false
     private var streamRequested=false
+    private var streamsStarted=false
     private var lastRenew=0L
     private var timeline=0L
     private var firstNanos=0L
@@ -63,12 +67,26 @@ internal class IcomLanSession(
         require(settings.controlPort in 1..65535)
         control=Link(address,settings.controlPort) { b -> controlPacket(b) }
         checkNotNull(control).start()
-        try { withTimeout(12_000) { ready.await() } } catch (e: Exception) { close(); throw e }
+        try {
+            if (withTimeoutOrNull(12_000) { ready.await() } == null) {
+                error("IC-705 WLAN timed out during $stage")
+            }
+        } catch (e: Exception) {
+            if (e !is CancellationException) status.update {
+                it.copy(phase = RadioAudioConnectionPhase.FAILED, error = e.message)
+            }
+            close()
+            throw e
+        }
     }
 
     private inner class Link(val address: InetAddress, port: Int, var consumePacket: suspend (ByteArray)->Unit) {
         val socket=DatagramSocket().apply { connect(address,port); soTimeout=100 }
-        val id=SecureRandom().nextInt().let { if(it==0) 1 else it }
+        // Icom client ID combines the low IPv4 octets and this link's bound UDP port.
+        val id = socket.localAddress.address.let {
+            ((it[it.size - 2].toInt() and 255) shl 24) or
+                ((it.last().toInt() and 255) shl 16) or socket.localPort
+        }
         @Volatile var remote=0
         private val seq=AtomicInteger(1)
         private var received=System.nanoTime()
@@ -77,6 +95,7 @@ internal class IcomLanSession(
         private var lastIdle=0L
         private var pingSequence=0
         private var connected=false
+        private var acknowledged=false
         private val history=linkedMapOf<Int,ByteArray>()
         private val historyRetries=mutableMapOf<Int,Int>()
         fun packet(size: Int,type: Int=0) = IcomLanProtocol.header(size,id,remote,seq.getAndIncrement(),type)
@@ -95,12 +114,24 @@ internal class IcomLanSession(
                 while(isActive && !closed) {
                     val now=System.nanoTime()
                     if(!connected && now-lastHello>500_000_000L) { send(untracked(16,3)); lastHello=now }
-                    if(connected && now-lastPing>500_000_000L) {
+                    if (connected && !acknowledged && now-lastHello > 500_000_000L) {
+                        send(untracked(16,6,1))
+                        lastHello=now
+                    }
+                    if (this@Link === control && !authenticated && loginRetries < 3 &&
+                        now-loginSentAt > 1_000_000_000L) {
+                        login?.let {
+                            send(it)
+                            loginRetries++
+                            loginSentAt=now
+                        }
+                    }
+                    if(acknowledged && now-lastPing>500_000_000L) {
                         send(untracked(21,7,pingSequence++).also { IcomLanProtocol.le(it).putInt(17,(now/1_000_000).toInt()) })
                         lastPing=now
                     }
-                    if(connected && now-lastIdle>100_000_000L) { send(packet(16),true);lastIdle=now }
-                    if(connected && now-received>5_000_000_000L) error("WLAN connection timed out")
+                    if(acknowledged && now-lastIdle>100_000_000L) { send(packet(16),true);lastIdle=now }
+                    if(connected && now-received>5_000_000_000L) error("WLAN connection timed out during $stage")
                     if(this@Link===sound && lastAudio!=0L && !sending && now-lastAudio>3_000_000_000L) error("WLAN audio stream stopped")
                     try {
                         val datagram=DatagramPacket(buffer,buffer.size); socket.receive(datagram)
@@ -111,7 +142,19 @@ internal class IcomLanSession(
                         if(remote!=0 && p.getInt(8)!=remote) continue
                         received=System.nanoTime()
                         when(IcomLanProtocol.u16(b,4)) {
-                            4 -> { remote=p.getInt(8); connected=true; send(untracked(16,6,1)) }
+                            4 -> if (!acknowledged) {
+                                remote=p.getInt(8)
+                                connected=true
+                                lastHello=received
+                                if (this@Link === control) stage="ready handshake"
+                                send(untracked(16,6,1))
+                            }
+                            6 -> {
+                                if (!connected || acknowledged || b.size != 16) continue
+                                acknowledged=true
+                                lastIdle=received
+                                lastPing=received
+                            }
                             5 -> error("Radio closed WLAN connection")
                             1 -> { // Only retransmit idempotent login/control packets, never CAT or audio.
                                 val numbers=if(b.size==16) listOf(IcomLanProtocol.u16(b,6))
@@ -167,15 +210,23 @@ internal class IcomLanSession(
     }
     private suspend fun controlPacket(b: ByteArray) {
         if(b.size==16 && IcomLanProtocol.u16(b,4)==6 && !authenticated) {
+            stage="login"
             status.update { it.copy(phase=RadioAudioConnectionPhase.AUTHENTICATING) }
             checkNotNull(control).send(auth(128,0).also {
                 IcomLanProtocol.credential(credentials.first).copyInto(it,64)
                 IcomLanProtocol.credential(credentials.second).copyInto(it,80)
                 "Look4Sat".toByteArray().copyInto(it,96)
+                login=it
+                loginSentAt=System.nanoTime()
             },true)
         } else if(b.size==96) {
-            if(authenticated || IcomLanProtocol.u16(b,26)!=tokenRequest) return
+            if(authenticated || login == null) return
+            // The invalid-credentials reply may omit the request ID.
+            check(IcomLanProtocol.le(b).getInt(48) != 0xfeffffff.toInt()) { "Icom network login rejected" }
+            if(IcomLanProtocol.u16(b,26)!=tokenRequest) return
             check(IcomLanProtocol.le(b).getInt(48)==0) { "Icom network login rejected" }
+            login=null
+            stage="radio capabilities"
             token=IcomLanProtocol.le(b).getInt(28);authenticated=true
             status.update { it.copy(phase=RadioAudioConnectionPhase.NEGOTIATING) }
             lastRenew=System.nanoTime();sendToken(2)
@@ -189,12 +240,15 @@ internal class IcomLanSession(
             val audioPort=IcomLanProtocol.be(b).getShort(70).toInt() and 65535
             check(serialPort>0 && audioPort>0) { "Missing negotiated Icom ports" }
             openStreams(serialPort,audioPort)
+        } else if(b.size==64 && b[21]==2.toByte() && b[20]==2.toByte()) {
+            check(IcomLanProtocol.le(b).getInt(48)==0) { "Icom token registration rejected" }
         } else if(b.size==64 && b[21]==5.toByte() && b[20]==2.toByte()) {
             check(IcomLanProtocol.le(b).getInt(48)==0) { "Icom token renewal rejected" }
         }
         if(authenticated && capability!=null && !streamRequested) requestStreams()
     }
     private fun requestStreams() {
+        stage="stream negotiation"
         val cap=checkNotNull(capability)
         check(IcomLanProtocol.u16(cap,0x53)>1 && IcomLanProtocol.u16(cap,0x55)>1) {
             "Radio does not advertise 48 kHz audio"
@@ -212,7 +266,9 @@ internal class IcomLanSession(
         request[136]=1;streamRequested=true;checkNotNull(control).send(request,true)
     }
     private fun openStreams(civPort: Int, audioPort: Int) {
-        if(ready.isCompleted) return
+        if(streamsStarted) return
+        streamsStarted=true
+        stage="CI-V and audio startup"
         val address=checkNotNull(control).address
         // Preserve the ports advertised during negotiation.
         serial?.socket?.apply { disconnect();connect(address,civPort) }
@@ -220,10 +276,13 @@ internal class IcomLanSession(
         val serialLink=checkNotNull(serial)
         val soundLink=checkNotNull(sound)
         serialLink.consumePacket = { b ->
-            if(b.size==16 && IcomLanProtocol.u16(b,4)==6) serialLink.send(serialLink.packet(22).also {
-                IcomLanProtocol.le(it).putShort(16,0x01c0);it[21]=4
-                IcomLanProtocol.be(it).putShort(19,(civSeq++).toShort())
-            })
+            if(b.size==16 && IcomLanProtocol.u16(b,4)==6) {
+                serialLink.send(serialLink.packet(22).also {
+                    IcomLanProtocol.le(it).putShort(16,0x01c0);it[21]=4
+                    IcomLanProtocol.be(it).putShort(19,(civSeq++).toShort())
+                }, true)
+                serialReady.complete(Unit)
+            }
             if(settings.networkCat && System.nanoTime()-lastCivRead<2_000_000_000L &&
                 b.size>21 && b[16]==0xc1.toByte() && IcomLanProtocol.u16(b,17)==b.size-21) {
                 check(civ.trySend(b.copyOfRange(21,b.size)).isSuccess) { "Network CAT receive overflow" }
@@ -263,9 +322,14 @@ internal class IcomLanSession(
                 }
             }
         }
-        serialLink.start();soundLink.start()
         status.value=RadioAudioState(route="IC-705 WLAN",generation=System.nanoTime(),phase=RadioAudioConnectionPhase.NEGOTIATING)
-        ready.complete(Unit)
+        serialLink.start();soundLink.start()
+        workers.launch {
+            if (settings.networkCat) serialReady.await()
+            state.first { it.receivingReady }
+            stage="streaming"
+            ready.complete(Unit)
+        }
     }
     suspend fun writeCiv(bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         check(settings.networkCat) { "WLAN CAT is disabled for this session" }

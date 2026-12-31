@@ -1369,7 +1369,7 @@ class SettingsRepo(
             defaultUrls = Sources.satelliteDataUrls.values.filter { it.isNotBlank() },
             legacyEnabledKey = keyUseCustomTle,
             legacyUrlKey = keyTleUrl
-        ).migrateSatnogsOrbitalSource().migrateSatnogsTleSource().migrateAutoTleSources().migrateIssOemSource(),
+        ).migrateAmsatSource().migrateSatnogsOrbitalSource().migrateSatnogsTleSource().migrateAutoTleSources().migrateIssOemSource(),
         transceiversUrls = getDataSourceUrls(
             key = keyTransceiversUrls,
             defaultUrls = Sources.transceiversDataUrls.values.filter { it.isNotBlank() },
@@ -1417,22 +1417,31 @@ class SettingsRepo(
         }
     }
 
-    /** Replace the retired built-in in place, without enabling disabled sources. */
+    private fun List<String>.migrateAmsatSource(): List<String> {
+        val retired = listOf("amsat.org", "www.amsat.org").flatMap { host ->
+            listOf("https", "http").map { scheme -> "$scheme://$host/tle/current/nasabare.txt" }
+        }
+        return replaceSource(retired, Sources.satelliteDataUrls.getValue("Amsat"))
+    }
+
     private fun List<String>.migrateSatnogsOrbitalSource(): List<String> {
         if (preferences.getBoolean(keySatnogsOrbitalSourceMigration, false)) return this
-        val old = Sources.SATNOGS_LEGACY_TLE_URL
-        val replacement = Sources.SATNOGS_ORBITAL_URL
-        if (!containsSourceUrl(old)) {
-            preferences.edit { putBoolean(keySatnogsOrbitalSourceMigration, true) }
-            return this
-        }
+        val migrated = replaceSource(listOf(Sources.SATNOGS_LEGACY_TLE_URL), Sources.SATNOGS_ORBITAL_URL)
+        preferences.edit { putBoolean(keySatnogsOrbitalSourceMigration, true) }
+        return migrated
+    }
+
+    /** Migrate restored preferences too. Keep the row and its enabled flag together. */
+    private fun List<String>.replaceSource(retired: List<String>, replacement: String): List<String> {
+        fun retiredUrl(url: String) = retired.any { isSameSourceUrl(url, it) }
+        if (none(::retiredUrl)) return this
         val existingNew = indexOfFirst { isSameSourceUrl(it, replacement) }
         val flags = alignFlags(this, readEnabledFlags(keySatelliteEnabled))
         val urls = mutableListOf<String>()
         val enabled = mutableListOf<Boolean>()
         var replaced = false
         forEachIndexed { index, url ->
-            if (isSameSourceUrl(url, old)) {
+            if (retiredUrl(url)) {
                 // If the user already configured the new endpoint, keep that row and its flag.
                 if (existingNew >= 0 || replaced) return@forEachIndexed
                 urls.add(replacement)
@@ -1445,7 +1454,6 @@ class SettingsRepo(
         preferences.edit {
             putString(keySatelliteUrls, urls.joinToString(separatorUrl))
             putString(keySatelliteEnabled, enabled.joinToString(separatorComma))
-            putBoolean(keySatnogsOrbitalSourceMigration, true)
         }
         return urls
     }

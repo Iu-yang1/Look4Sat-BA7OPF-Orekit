@@ -566,7 +566,7 @@ private fun TransceiversDialogPreview() {
         DataSourcesDialog(
             satelliteUrls = listOf(
                 "celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv",
-                "amsat.org/tle/current/nasabare.txt"
+                "orbdata.amsat.org/gpdata/AMSAT-GeneralPerturbations.tle"
             ),
             transceiversUrls = listOf(
                 "db.satnogs.org/api/transmitters/?format=json&status=active"
@@ -575,7 +575,7 @@ private fun TransceiversDialogPreview() {
             transceiversEnabled = listOf(true),
             statusCodes = mapOf(
                 "celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv" to 200,
-                "amsat.org/tle/current/nasabare.txt" to 404
+                "orbdata.amsat.org/gpdata/AMSAT-GeneralPerturbations.tle" to 404
             ),
             onImportTle = {},
             onImportTransceivers = {},

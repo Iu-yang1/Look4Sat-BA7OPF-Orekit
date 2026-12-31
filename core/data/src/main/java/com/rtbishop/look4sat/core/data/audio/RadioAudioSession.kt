@@ -91,7 +91,7 @@ class RadioAudioSession(
         if(configured!=config) { lan?.close();lan=null;configured=config;status.value=RadioAudioState(generation=System.nanoTime()) }
         if(config.backend==RadioAudioBackend.ICOM_WLAN) {
             check(settingsRepo.radioControlSettings.value.radioModel==RadioControlSettings.MODEL_ICOM_IC705) { "WLAN audio requires IC-705" }
-            if(lan==null || lan?.state?.value?.error!=null) {
+            if(lan?.isConnected != true) {
                 lan?.close();lanObserver?.cancel()
                 val credentials=checkNotNull(secrets.read(identity())) { "Save the radio network credentials" }
                 val session=IcomLanSession(config,credentials,scope,nowNanos=SystemClock::elapsedRealtimeNanos)

@@ -46,7 +46,7 @@ object Sources {
         "BI4PYM AutoTLE (GitHub)" to "https://raw.githubusercontent.com/BI4PYM/AutoTLE/refs/heads/master/AutoTLE.txt",
         "BI4PYM AutoTLE (Mirror)" to "https://autotle.bi4pym.cn/AutoTLE.txt",
         "Classified" to "https://www.mmccants.org/tles/classfd.zip",
-        "Amsat" to "https://amsat.org/tle/current/nasabare.txt",
+        "Amsat" to "https://orbdata.amsat.org/gpdata/AMSAT-GeneralPerturbations.tle",
         "All" to "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=csv",
         "SatNOGS" to SATNOGS_ORBITAL_URL,
         "Other" to "" // key for sats filter

@@ -112,7 +112,11 @@ class IcomLanSessionTest {
         FakeRadio(reject=true).use { radio ->
             val client=IcomLanSession(RadioAudioSettings(RadioAudioBackend.ICOM_WLAN,host="127.0.0.1",controlPort=radio.port),
                 "user" to "pass",this,allowLoopback=true)
-            try { assertTrue(runCatching { client.open() }.isFailure);assertTrue(radio.audioPackets.isEmpty()) }
+            try {
+                val failure=runCatching { withTimeout(3000) { client.open() } }.exceptionOrNull()
+                assertEquals("Icom network login rejected",failure?.message)
+                assertTrue(radio.audioPackets.isEmpty())
+            }
             finally { client.close() }
         }
     }
@@ -129,7 +133,19 @@ class IcomLanSessionTest {
             } finally { client.close() }
         }
     }
-    private class FakeRadio(private val reject: Boolean=false,private val rejectRenewal:Boolean=false): AutoCloseable {
+    @Test fun lostReadyAndLoginRepliesAreRetriedBeforeCatOpens() = runBlocking {
+        FakeRadio(dropFirst=true).use { radio ->
+            val client=IcomLanSession(RadioAudioSettings(RadioAudioBackend.ICOM_WLAN,
+                host="127.0.0.1",controlPort=radio.port,networkCat=true),"user" to "pass",this,allowLoopback=true)
+            try {
+                withTimeout(6000) { client.open() }
+                assertTrue(radio.validLogin.get())
+                assertTrue(client.state.value.receivingReady)
+            } finally { client.close() }
+        }
+    }
+    private class FakeRadio(private val reject: Boolean=false,private val rejectRenewal:Boolean=false,
+        private val dropFirst:Boolean=false): AutoCloseable {
         private val sockets=List(3) { DatagramSocket(InetSocketAddress("127.0.0.1",0)).apply { soTimeout=100 } }
         val port=sockets[0].localPort
         val validLogin=AtomicBoolean(false)
@@ -139,6 +155,8 @@ class IcomLanSessionTest {
         private val running=AtomicBoolean(true)
         private val threads=sockets.mapIndexed { index,socket -> Thread {
             var target: SocketAddress?=null;var peer=0;var seq=1;var lastAudio=0L;var audioSequence=0
+            var droppedReady=false
+            var firstLogin:ByteArray?=null
             val receivedSequences=mutableSetOf<Int>()
             while(running.get()) try {
                 val packet=DatagramPacket(ByteArray(8192),8192);socket.receive(packet)
@@ -153,14 +171,17 @@ class IcomLanSessionTest {
                 fun send(data:ByteArray) { socket.send(DatagramPacket(data,data.size,target)) }
                 when(p.getShort(4).toInt()) {
                     3 -> send(response(16,4))
-                    6 -> send(response(16,6))
+                    6 -> if(dropFirst && !droppedReady) droppedReady=true else send(response(16,6))
                     7 -> if(b[16]==0.toByte()) send(response(21,7).also { it[16]=1;b.copyInto(it,17,17,21) })
                     0 -> when {
                         index==0 && b.size==128 -> {
-                            validLogin.set(b.copyOfRange(64,68).contentEquals(byteArrayOf(0x5c,0x22,0x55,0x5c)))
+                            if(dropFirst && firstLogin==null) { firstLogin=b; continue }
+                            validLogin.set((!dropFirst || b.contentEquals(firstLogin)) &&
+                                p.getShort(6).toInt()==1 && b[22].toInt()==0 && b[23].toInt()==0x30 &&
+                                (peer and 65535)==packet.port && b.copyOfRange(64,68).contentEquals(byteArrayOf(0x5c,0x22,0x55,0x5c)))
                             send(response(96).also {
-                                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(26,p.getShort(26)).putInt(28,0x76543210)
-                                    .putInt(48,if(reject) -1 else 0)
+                                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(26,if(reject) 0 else p.getShort(26)).putInt(28,0x76543210)
+                                    .putInt(48,if(reject) 0xfeffffff.toInt() else 0)
                             })
                             if(!reject) send(response(0xa8).also {
                                 ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(64,1).putShort(0x42+0x53,0x1f).putShort(0x42+0x55,0x1f)

@@ -11,7 +11,8 @@ enum class RecordingPhase { IDLE, PREPARING, RECORDING, FINISHING }
 data class RecordingState(
     val phase: RecordingPhase = RecordingPhase.IDLE, val source: RecordingSource? = null,
     val durationMillis: Long = 0, val sampleRate: Int = 0, val fileName: String = "",
-    val error: String? = null, val playing: Boolean = false, val exporting: Boolean = false
+    val error: String? = null, val playing: Boolean = false, val exporting: Boolean = false,
+    val monitoring: Boolean = false, val monitorFailed: Boolean = false
 ) { val active get()=phase!=RecordingPhase.IDLE }
 
 interface IRecordingForegroundLauncher { fun startRecordingForeground(request: RecordingRequest) }
@@ -20,6 +21,7 @@ interface IRecordingService {
     val files: StateFlow<List<RecordingFile>>
     fun sources(): List<RecordingSource>
     fun start(request: RecordingRequest)
+    fun setMonitoring(enabled: Boolean)
     fun failStart(reason: String)
     /** Called only by the foreground service after its notification is posted. */
     suspend fun runRecording(request: RecordingRequest)

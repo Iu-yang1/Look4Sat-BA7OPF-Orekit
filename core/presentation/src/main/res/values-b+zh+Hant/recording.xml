@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="recording_microphone_required">請允許麥克風許可權以錄製此輸入</string>
+    <string name="recording_external_input">外部線路輸入</string>
+    <string name="recording_monitor">手機揚聲器即時監聽</string>
+    <string name="recording_monitor_failed">監聽已停止，錄音仍在繼續。</string>
 </resources>

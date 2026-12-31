@@ -34,6 +34,7 @@ class RecordingPanelTest {
         var lastRequest:RecordingRequest?=null
         override fun sources()=listOf(RecordingSource("wlan","IC-705 WLAN",RecordingSourceKind.WLAN))
         override fun start(request:RecordingRequest) {starts++;lastRequest=request;state.value=RecordingState(phase=RecordingPhase.RECORDING,source=sources().single())}
+        override fun setMonitoring(enabled:Boolean) { state.value=state.value.copy(monitoring=enabled) }
         override fun failStart(reason:String)=Unit
         override suspend fun runRecording(request:RecordingRequest)=Unit
         override suspend fun stop() {stops++;state.value=RecordingState()}
@@ -49,6 +50,9 @@ class RecordingPanelTest {
         compose.setContent {MainTheme(isDarkTheme=dark) {if(visible.value) RecordingPanel("RS-44",10,recorder,maxElevation=87.8) {visible.value=false}}}
         compose.onNodeWithText("Start recording").assertIsEnabled().performClick()
         compose.onNodeWithText("Stop recording").assertExists()
+        compose.onNodeWithText("Listen on phone speaker").assertExists()
+        compose.onNode(isToggleable()).assertIsOff().performClick().assertIsOn()
+        compose.onNode(isToggleable()).performClick().assertIsOff()
         compose.runOnIdle {assertEquals(1,recorder.starts);assertEquals(RecordingRequest("wlan","RS-44",10,87.8),recorder.lastRequest);visible.value=false}
         compose.runOnIdle {assertEquals(0,recorder.stops);assertTrue(recorder.state.value.active)}
     }

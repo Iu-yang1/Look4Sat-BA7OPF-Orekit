@@ -54,11 +54,8 @@ internal class RecordingService(
         // A disconnected N76 or WLAN source must not hide available USB / microphone inputs.
         val devices=local.inputDevices.value
             .filter {(it.external && it.type!=AudioDeviceInfo.TYPE_BLUETOOTH_SCO) || it.type==AudioDeviceInfo.TYPE_BUILTIN_MIC}
-        val configured=if(config.radioAudio.backend==RadioAudioBackend.ANDROID_DEVICE &&
-            config.radioAudio.rxDeviceKey.isNotBlank())
-            devices.filter {it.key==config.radioAudio.rxDeviceKey}
-        else devices
-        val localInputs=configured
+        val localInputs=devices
+            .sortedByDescending { it.key == config.radioAudio.rxDeviceKey }
             .distinctBy {if(it.type==AudioDeviceInfo.TYPE_BUILTIN_MIC) "phone-microphone" else it.key}
             .map {RecordingSource(it.key,it.name,
                 if(it.external) RecordingSourceKind.DEVICE else RecordingSourceKind.MICROPHONE)}
@@ -76,6 +73,13 @@ internal class RecordingService(
             diagnostics.record(ControlDiagnosticSource.RADIO,"recording/start","source=${source.name} satellite=${request.satellite}")
             (context.applicationContext as IRecordingForegroundLauncher).startRecordingForeground(request)
         } catch(error:Exception) {pending=null;pendingConfiguration=null;mutable.value=RecordingState(error=error.message)}
+    }
+    override fun setMonitoring(enabled: Boolean) {
+        mutable.update {
+            if (it.phase == RecordingPhase.RECORDING && it.source?.kind != RecordingSourceKind.MICROPHONE)
+                it.copy(monitoring = enabled, monitorFailed = false)
+            else it
+        }
     }
     override fun failStart(reason: String) {pending=null;pendingConfiguration=null;mutable.update {it.copy(phase=RecordingPhase.IDLE,error=reason)}}
     override suspend fun runRecording(request: RecordingRequest) {
@@ -121,6 +125,25 @@ internal class RecordingService(
             }
             coroutineScope {
                 val queue=Channel<TimestampedAudioChunk>(16)
+                // A slow speaker must never backpressure the reliable WAV writer.
+                val preview = MutableSharedFlow<TimestampedAudioChunk>(extraBufferCapacity = 3,
+                    onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+                val listening = launch {
+                    state.map { it.monitoring }.distinctUntilChanged().collectLatest { enabled ->
+                        if (enabled) try {
+                            monitorOnPhone(context, preview) {
+                                val current = radio().state.value
+                                current.pttState == PttState.OFF && !current.catTransmitting
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            mutable.update { it.copy(monitoring = false, monitorFailed = true) }
+                            diagnostics.record(ControlDiagnosticSource.RADIO, "recording/monitor",
+                                failure.message.orEmpty(), ControlDiagnosticSeverity.ERROR)
+                        }
+                    }
+                }
                 val producer=launch {
                     try {input.collect {chunk ->
                         if(!queue.trySend(chunk.copy(samples=chunk.samples.copyOf())).isSuccess) error("Recording storage is too slow")
@@ -158,6 +181,7 @@ internal class RecordingService(
                             val identity=device?.let { if(android.os.Build.VERSION.SDK_INT>=28) it.address.ifBlank {it.productName.toString()} else it.productName.toString() }
                             check(device!=null && "${device.type}:$identity"==source.id) {"Selected receive input was disconnected or rerouted"}
                         }
+                        if (state.value.monitoring) preview.tryEmit(chunk)
                         val currentPass=radio().state.value.currentPass
                         val satellite=currentPass?.name ?: request.satellite
                         val pass=currentPass?.aosTime ?: request.passAos
@@ -178,7 +202,7 @@ internal class RecordingService(
                     }
                     val failure=(local.state.value as? AudioHubState.Failed)?.reason
                     check(failure==null) {failure.orEmpty()}
-                } finally {producer.cancel();monitor.cancel();queue.cancel()}
+                } finally {listening.cancel();producer.cancel();monitor.cancel();queue.cancel()}
             }
         }} catch(cancelled:CancellationException) {throw cancelled}
         catch(error:Exception) {
@@ -186,7 +210,7 @@ internal class RecordingService(
             mutable.update {it.copy(error=error.message)}
         }
         finally {withContext(NonCancellable+ioDispatcher) {
-            mutable.update {it.copy(phase=RecordingPhase.FINISHING)}
+            mutable.update {it.copy(phase=RecordingPhase.FINISHING, monitoring=false, monitorFailed=false)}
             runCatching {finishSegment("stopped")}.onFailure {mutable.update {s->s.copy(error=it.message)}}
             refreshFiles()
             while (true) {

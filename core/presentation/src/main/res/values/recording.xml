@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="recording_microphone_required">Allow microphone access to record this input</string>
+    <string name="recording_external_input">External line input</string>
+    <string name="recording_monitor">Listen on phone speaker</string>
+    <string name="recording_monitor_failed">Monitoring stopped. Recording continues.</string>
 </resources>
