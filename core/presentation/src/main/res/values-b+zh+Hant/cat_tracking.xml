@@ -1,0 +1,10 @@
+<resources>
+    <string name="cat_details">電臺模式與診斷</string>
+    <string name="cat_select_first">請先選取此轉發器</string>
+    <string name="cat_auto">自動識別</string>
+    <string name="cat_hold">僅控制頻率</string>
+    <string name="cat_columns">基準 / 都卜勒修正 / 目標 / 讀回 (Hz)</string>
+    <string name="cat_copy">複製診斷資訊</string>
+    <string name="cat_remember">記住此轉發器的設定</string>
+    <string name="cat_apply">套用模式</string>
+</resources>

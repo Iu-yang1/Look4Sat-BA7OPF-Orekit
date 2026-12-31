@@ -9,7 +9,8 @@ import com.rtbishop.look4sat.core.domain.model.UpdateSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -74,7 +75,7 @@ class AstroDataRepositoryTest {
             assertTrue(repository.state.value.builtIn)
             assertTrue(repository.state.value.ready)
             assertEquals(1, requests)
-        } finally { scope.cancel(); root.deleteRecursively() }
+        } finally { scope.coroutineContext.job.cancelAndJoin(); root.deleteRecursively() }
     }
 
     @Test fun damagedSavedGenerationRecoversUsingTheBundledArchiveWithoutNetwork() = runBlocking<Unit> {
@@ -92,7 +93,7 @@ class AstroDataRepositoryTest {
             assertTrue(repository.state.value.builtIn)
             assertNotEquals("generation-aabb", repository.state.value.generation)
             assertEquals(repository.state.value.generation, preferences.getString("activeDirectory", null))
-        } finally { scope.cancel(); root.deleteRecursively() }
+        } finally { scope.coroutineContext.job.cancelAndJoin(); root.deleteRecursively() }
     }
 
     @Test fun changedFileInvalidatesAcceptedReceiptAndRecoversBundledData() = runBlocking<Unit> {
@@ -120,7 +121,7 @@ class AstroDataRepositoryTest {
             withTimeout(30000) { recovered.state.first { it.phase == AstroDataPhase.READY } }
             assertNotEquals(generation, recovered.state.value.generation)
             assertTrue(recovered.state.value.builtIn)
-        } finally { scope.cancel(); root.deleteRecursively() }
+        } finally { scope.coroutineContext.job.cancelAndJoin(); root.deleteRecursively() }
     }
 
     @Test fun initialFailureStaysUnavailableAndUrlChangesOnlyAffectTheNextRequest() = runBlocking<Unit> {
@@ -153,7 +154,7 @@ class AstroDataRepositoryTest {
             assertEquals(listOf("https://example.org/data.zip"), seen)
             assertFalse(repository.state.value.ready)
             assertThrows(AstroDataUnavailableException::class.java) { repository.snapshot() }
-        } finally { releaseRequest.countDown(); scope.cancel(); root.deleteRecursively() }
+        } finally { releaseRequest.countDown(); scope.coroutineContext.job.cancelAndJoin(); root.deleteRecursively() }
     }
 
     @Test fun failedUpdateAndUrlEditPreserveThePinnedPreviousGeneration() = runBlocking<Unit> {
@@ -179,7 +180,7 @@ class AstroDataRepositoryTest {
             assertTrue(repository.state.value.ready)
             assertSame(pinned, repository.snapshot())
             assertEquals("generation-aabb", preferences.getString("activeDirectory", null))
-        } finally { scope.cancel(); root.deleteRecursively() }
+        } finally { scope.coroutineContext.job.cancelAndJoin(); root.deleteRecursively() }
     }
 
     @Test fun successfulSameVersionUpdateKeepsOldSessionsPinnedAndChangesNewGeneration() = runBlocking<Unit> {
@@ -227,6 +228,6 @@ class AstroDataRepositoryTest {
             assertEquals(before, session.temeState(time))
             assertTrue(oldDirectory.isDirectory)
             assertSame(repository.snapshot(), engine.bind(target.data).snapshot)
-        } finally { scope.cancel(); root.deleteRecursively() }
+        } finally { scope.coroutineContext.job.cancelAndJoin(); root.deleteRecursively() }
     }
 }

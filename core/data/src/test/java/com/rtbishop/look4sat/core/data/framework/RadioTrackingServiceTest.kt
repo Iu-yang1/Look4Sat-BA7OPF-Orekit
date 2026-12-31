@@ -1438,7 +1438,7 @@ class RadioTrackingServiceTest {
         assertTrue("connect/start" in stages)
         assertTrue("connect/result" in stages)
         assertTrue("tracking/start" in stages)
-        assertTrue("tracking/initialization" in stages)
+        assertTrue("tracking/mode" in stages)
         fixture.close()
     }
     @Test
@@ -1931,19 +1931,80 @@ class RadioTrackingServiceTest {
     }
 
     @Test
-    fun failedInitializationNeverPublishesReadyOrActive() = runTest {
-        val fixture = Fixture(
-            backgroundScope,
-            FakeRadioController(setModeSucceeds = false),
-            FakeRadioController()
-        )
+    fun modeNackKeepsRxTrackingButBlocksTransmit() = runTest {
+        val fixture = Fixture(backgroundScope, FakeRadioController(setModeSucceeds = false), FakeRadioController())
         fixture.service.connectRadios()
         fixture.startTracking()
         runCurrent()
-
-        assertFalse(fixture.service.state.value.isActive)
-        assertEquals(TrackingPhase.ERROR, fixture.service.state.value.trackingPhase)
+        val state = fixture.service.state.value
+        assertTrue(state.isActive)
+        assertTrue(state.modeWarning?.contains("PTT blocked") == true)
+        assertTrue(state.targetRxFrequencyHz != null)
+        assertTrue(runCatching { fixture.service.beginTransmit(fixture.request(800)) }.isFailure)
         fixture.close()
+    }
+
+    @Test fun temporaryRxRangeExitRecoversWithNewDoppler() = runTest {
+        val radio = FakeRadioController()
+        val fixture = Fixture(backgroundScope, radio, FakeRadioController(),
+            radioModel = RadioControlSettings.MODEL_ICOM_IC705, splitMode = true)
+        fixture.transponder = fixture.transponder.copy(uplinkLow = null, uplinkHigh = null,
+            downlinkLow = 470000000L, downlinkHigh = null, downlinkMode = "FM")
+        var rate = -2.0
+        fixture.satelliteRepo.positionAt = { fixture.position.copy(distanceRate = rate) }
+        fixture.service.connectRadios()
+        fixture.startTracking(null)
+        runCurrent()
+        val held = fixture.service.state.value
+        assertTrue(held.isActive)
+        assertTrue(held.rangeWarning != null)
+        assertNull(held.targetRxFrequencyHz)
+        rate = 2.0
+        advanceTimeBy(1100)
+        runCurrent()
+        val recovered = fixture.service.state.value
+        assertNull(recovered.rangeWarning)
+        assertTrue(checkNotNull(recovered.targetRxFrequencyHz) < 470000000L)
+        fixture.close()
+    }
+
+    @Test fun missingTxRejoinsWithoutReopeningHealthyRx() = runTest {
+        val tx = FakeRadioController()
+        val rx = FakeRadioController()
+        val fixture = Fixture(backgroundScope, tx, rx, nowProvider = { testScheduler.currentTime })
+        fixture.service.connectRadios()
+        fixture.startTracking()
+        runCurrent()
+        tx.isConnected = false
+        advanceTimeBy(3100)
+        runCurrent()
+        assertTrue(fixture.service.state.value.isActive)
+        assertTrue(fixture.service.state.value.txConnected)
+        assertEquals(2, tx.operations.count { it == "connect" })
+        assertEquals(1, rx.operations.count { it == "connect" })
+        assertFalse("ptt:on" in tx.operations)
+        fixture.close()
+    }
+
+    @Test fun issAndUnknownDownlinksDoNotProgramTx() = runTest {
+        for (model in listOf(RadioControlSettings.MODEL_ICOM_IC705, RadioControlSettings.MODEL_ICOM_IC9700)) {
+            for (mode in listOf("SSTV (Robot 36)", "LoRa")) {
+                val radio = FakeRadioController()
+                val fixture = Fixture(backgroundScope, radio, FakeRadioController(), radioModel = model, splitMode = true)
+                fixture.transponder = fixture.transponder.copy(uplinkLow = null, uplinkHigh = null,
+                    downlinkLow = 437550000L, downlinkHigh = null, downlinkMode = mode, catnum = 25544)
+                fixture.service.connectRadios()
+                fixture.startTracking(null)
+                runCurrent()
+                val state = fixture.service.state.value
+                assertTrue(state.isActive)
+                assertEquals(if (mode == "LoRa") null else "FM", state.rxMode)
+                assertNull(state.targetTxFrequencyHz)
+                assertTrue(state.targetRxFrequencyHz != null)
+                assertFalse(radio.operations.any { it.startsWith("tx-frequency:") })
+                fixture.close()
+            }
+        }
     }
 
     @Test

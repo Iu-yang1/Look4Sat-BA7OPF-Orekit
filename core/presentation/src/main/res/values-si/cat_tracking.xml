@@ -1,0 +1,10 @@
+<resources>
+    <string name="cat_details">CAT මාදිලි සහ දෝෂ නිර්ණය</string>
+    <string name="cat_select_first">පළමුව මෙම ට්‍රාන්ස්පොන්ඩරය තෝරන්න</string>
+    <string name="cat_auto">ස්වයංක්‍රීය</string>
+    <string name="cat_hold">සංඛ්‍යාතය පමණි</string>
+    <string name="cat_columns">මූලික / ඩොප්ලර් / ඉලක්කය / කියවීම (Hz)</string>
+    <string name="cat_copy">දෝෂ තොරතුරු පිටපත් කරන්න</string>
+    <string name="cat_remember">මෙම ට්‍රාන්ස්පොන්ඩරය සඳහා මතක තබා ගන්න</string>
+    <string name="cat_apply">මාදිලි යොදන්න</string>
+</resources>

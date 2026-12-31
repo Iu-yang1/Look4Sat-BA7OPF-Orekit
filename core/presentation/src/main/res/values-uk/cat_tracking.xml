@@ -1,0 +1,10 @@
+<resources>
+    <string name="cat_details">Режими та діагностика CAT</string>
+    <string name="cat_select_first">Спершу виберіть транспондер</string>
+    <string name="cat_auto">Автоматично</string>
+    <string name="cat_hold">Лише частота</string>
+    <string name="cat_columns">База / Доплер / ціль / показник (Гц)</string>
+    <string name="cat_copy">Копіювати діагностику</string>
+    <string name="cat_remember">Запам’ятати для транспондера</string>
+    <string name="cat_apply">Застосувати режими</string>
+</resources>

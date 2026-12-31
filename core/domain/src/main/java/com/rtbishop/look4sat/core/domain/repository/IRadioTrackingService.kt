@@ -58,6 +58,10 @@ data class RadioTrackingState(
     val errorMessage: String? = null,
     val pttState: PttState = PttState.OFF,
     val commandBusy: Boolean = false,
+    val modeWarning: String? = null,
+    val rangeWarning: String? = null,
+    val lastTuneMillis: Long? = null,
+    val catModes: String = "",
     val lastCommandError: String? = null,
     val txLeaseId: Long? = null,
     val txLeaseGeneration: Long = 0L,
@@ -121,6 +125,7 @@ interface IRadioTrackingService {
     suspend fun disconnectRadios()
     fun startTracking(pass: OrbitalPass, transponder: SatRadio, txBaseFreqHz: Long?)
     fun stopTracking()
+    fun overrideCatModes(uuid: String, modes: String, remember: Boolean) = Unit
     fun setTransponder(transponder: SatRadio)
     fun setTxBaseFrequency(frequencyHz: Long)
     fun adjustTxBaseFrequency(deltaHz: Long)

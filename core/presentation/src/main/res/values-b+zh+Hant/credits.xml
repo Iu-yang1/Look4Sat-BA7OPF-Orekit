@@ -27,7 +27,7 @@
     <string name="credit_osm">感謝所有貢獻者提供開放地圖資料</string>
     <string name="credit_tianditu">天地圖</string>
     <string name="credit_maps">地理資訊與地圖服務</string>
-    <string name="credit_details">完整貢獻, 開源專案與授權</string>
+    <string name="credit_details">查看完整貢獻</string>
     <string name="credit_message">感謝每一位參與開發, 翻譯, 測試和設備調校的朋友. 你們從通聯現場帶回的回饋, 讓這個專案不斷進步.\n\n期待下次過境時, 在空中聽到你的聲音.</string>
     <string name="credit_license">開源許可與聲明</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit 是基於 Arty Bishop 原版 Look4Sat 及 BA7OPF 改進版獨立開發與維護的非官方開源分支, 採用 Orekit 進行軌道與天文計算.\n\n本專案與上游 Look4Sat, Orekit 及相關機構不存在官方隸屬或背書關係.\n\n本軟體遵循 GNU GPL v3.0 開源許可協議. 第三方元件保留其各自的版權及許可聲明. 本程式不提供任何形式的擔保.</string>

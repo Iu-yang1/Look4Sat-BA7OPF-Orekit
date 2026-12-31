@@ -34,7 +34,11 @@ class CreditsPanelTest {
             compose.onNodeWithText(call).assertExists()
         }
         compose.onNodeWithText("GNU GPL v3.0").assertDoesNotExist()
-        compose.onNodeWithText("Full credits and licenses").performScrollTo().performClick()
+        for (title in listOf("Full credits", "Open source and technical support")) {
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            compose.onNodeWithText("Back").performClick()
+        }
+        compose.onNodeWithText("License and disclaimer").performScrollTo().performClick()
         compose.onNodeWithText("GNU GPL v3.0").performScrollTo()
         compose.onNodeWithText("Back").performClick()
         compose.onNodeWithText("GNU GPL v3.0").assertDoesNotExist()

@@ -1,0 +1,10 @@
+<resources>
+    <string name="cat_details">CAT modes and diagnostics</string>
+    <string name="cat_select_first">Select this transponder first</string>
+    <string name="cat_auto">Automatic</string>
+    <string name="cat_hold">Frequency only</string>
+    <string name="cat_columns">Reference / Doppler / target / readback (Hz)</string>
+    <string name="cat_copy">Copy diagnostics</string>
+    <string name="cat_remember">Remember for this transponder</string>
+    <string name="cat_apply">Apply modes</string>
+</resources>
