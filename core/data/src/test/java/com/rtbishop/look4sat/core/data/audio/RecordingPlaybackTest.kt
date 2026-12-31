@@ -65,6 +65,8 @@ class RecordingPlaybackTest {
     }
     private fun device(type:Int,id:Int)=AudioDeviceInfoBuilder.newBuilder().setType(type).build().also {
         val port=ReflectionHelpers.getField<Any>(it,"mPort")
+        // Robolectric leaves the port name null. API 28 getProductName() calls name().length().
+        ReflectionHelpers.setField(port,"mName","Output $id")
         val handle=ReflectionHelpers.getField<Any>(port,"mHandle")
         ReflectionHelpers.setField(handle,"mId",id)
     }
