@@ -91,6 +91,23 @@ class RecordingPlaybackTest {
         shadowOf(RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)).setOutputDevices(devices.toList())
     }
 
+    @Test fun monitorExcludesTxAndStopsOnDeviceLossEvenIfThePortIdIsReused() {
+        val speaker = device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 1)
+        val phones = device(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, 2)
+        val usb = device(AudioDeviceInfo.TYPE_USB_DEVICE, 3)
+        outputs(phones, usb, speaker)
+        val devices = monitorOutputs(RuntimeEnvironment.getApplication(), RadioAudioSession.deviceKey(usb))
+        assertEquals(listOf(1, 2), devices.map { it.id })
+        val initial = RecordingState().withMonitorOutputs(devices)
+        assertEquals(devices.first(), initial.monitorOutput)
+        val live = initial.copy(monitoring = true, monitorOutput = devices.last())
+        assertTrue(live.withMonitorOutputs(devices.reversed()).monitoring)
+        val removed = live.withMonitorOutputs(listOf(devices.first(), devices.last().copy(key = "other")))
+        assertFalse(removed.monitoring)
+        assertTrue(removed.monitorFailed)
+        assertEquals(devices.first(), removed.monitorOutput)
+    }
+
     @Test fun playbackInitializesBeforeRoutingAndNeedsNoMicrophonePermission()=runTest {
         val speaker=device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,1);outputs(speaker)
         val app=RuntimeEnvironment.getApplication()

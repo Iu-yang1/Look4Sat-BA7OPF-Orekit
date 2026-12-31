@@ -8,11 +8,13 @@ data class RecordingSource(val id: String, val name: String, val kind: Recording
 data class RecordingRequest(val sourceId: String, val satellite: String = "", val passAos: Long? = null, val maxElevation: Double? = null)
 data class RecordingFile(val id: String, val name: String, val bytes: Long, val modified: Long)
 enum class RecordingPhase { IDLE, PREPARING, RECORDING, FINISHING }
+data class MonitorOutput(val id: Int, val type: Int, val name: String, val key: String)
 data class RecordingState(
     val phase: RecordingPhase = RecordingPhase.IDLE, val source: RecordingSource? = null,
     val durationMillis: Long = 0, val sampleRate: Int = 0, val fileName: String = "",
     val error: String? = null, val playing: Boolean = false, val exporting: Boolean = false,
-    val monitoring: Boolean = false, val monitorFailed: Boolean = false
+    val monitoring: Boolean = false, val monitorFailed: Boolean = false,
+    val monitorOutputs: List<MonitorOutput> = emptyList(), val monitorOutput: MonitorOutput? = null
 ) { val active get()=phase!=RecordingPhase.IDLE }
 
 interface IRecordingForegroundLauncher { fun startRecordingForeground(request: RecordingRequest) }
@@ -21,6 +23,7 @@ interface IRecordingService {
     val files: StateFlow<List<RecordingFile>>
     fun sources(): List<RecordingSource>
     fun start(request: RecordingRequest)
+    fun selectMonitorOutput(output: MonitorOutput)
     fun setMonitoring(enabled: Boolean)
     fun failStart(reason: String)
     /** Called only by the foreground service after its notification is posted. */

@@ -74,9 +74,17 @@ internal class RecordingService(
             (context.applicationContext as IRecordingForegroundLauncher).startRecordingForeground(request)
         } catch(error:Exception) {pending=null;pendingConfiguration=null;mutable.value=RecordingState(error=error.message)}
     }
+    override fun selectMonitorOutput(output: MonitorOutput) {
+        mutable.update {
+            if (it.phase == RecordingPhase.RECORDING && output in it.monitorOutputs)
+                it.copy(monitorOutput = output, monitorFailed = false)
+            else it
+        }
+    }
     override fun setMonitoring(enabled: Boolean) {
         mutable.update {
-            if (it.phase == RecordingPhase.RECORDING && it.source?.kind != RecordingSourceKind.MICROPHONE)
+            if (it.phase == RecordingPhase.RECORDING && it.source?.kind != RecordingSourceKind.MICROPHONE &&
+                (!enabled || it.monitorOutput != null))
                 it.copy(monitoring = enabled, monitorFailed = false)
             else it
         }
@@ -128,17 +136,32 @@ internal class RecordingService(
                 // A slow speaker must never backpressure the reliable WAV writer.
                 val preview = MutableSharedFlow<TimestampedAudioChunk>(extraBufferCapacity = 3,
                     onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+                // Reuse the recorder watchdog for hot-plug changes, even with the panel dismissed.
+                fun refreshOutputs() {
+                    if (source.kind == RecordingSourceKind.MICROPHONE) return
+                    val devices = try {
+                        monitorOutputs(context, sourceConfig?.second?.txDeviceKey.orEmpty())
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    mutable.update { it.withMonitorOutputs(devices) }
+                }
                 val listening = launch {
-                    state.map { it.monitoring }.distinctUntilChanged().collectLatest { enabled ->
-                        if (enabled) try {
-                            monitorOnPhone(context, preview) {
+                    state.map { if (it.monitoring) it.monitorOutput else null }
+                        .distinctUntilChanged().collectLatest { target ->
+                        if (target != null) try {
+                            monitorRecording(context, target, preview) {
                                 val current = radio().state.value
                                 current.pttState == PttState.OFF && !current.catTransmitting
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            mutable.update { it.copy(monitoring = false, monitorFailed = true) }
+                            mutable.update {
+                                if (it.monitoring && it.monitorOutput == target)
+                                    it.copy(monitoring = false, monitorFailed = true)
+                                else it
+                            }
                             diagnostics.record(ControlDiagnosticSource.RADIO, "recording/monitor",
                                 failure.message.orEmpty(), ControlDiagnosticSeverity.ERROR)
                         }
@@ -153,6 +176,7 @@ internal class RecordingService(
                 val monitor=launch {
                     while(isActive) {
                         delay(500)
+                        refreshOutputs()
                         val config=settings.radioControlSettings.value
                         check(sourceConfig==(config.radioModel to config.radioAudio)) {"Receive source changed; recording saved"}
                         if(source.kind==RecordingSourceKind.N76) check(config.n76BluetoothAudio && radio().state.value.remoteRadio?.bluetoothAudioConnected==true) {"N76 audio disconnected"}
@@ -160,6 +184,7 @@ internal class RecordingService(
                     }
                 }
                 try {
+                    refreshOutputs()
                     mutable.update {it.copy(phase=RecordingPhase.RECORDING)}
                     for(chunk in queue) {
                         ensureActive()
@@ -210,7 +235,8 @@ internal class RecordingService(
             mutable.update {it.copy(error=error.message)}
         }
         finally {withContext(NonCancellable+ioDispatcher) {
-            mutable.update {it.copy(phase=RecordingPhase.FINISHING, monitoring=false, monitorFailed=false)}
+            mutable.update {it.copy(phase=RecordingPhase.FINISHING, monitoring=false, monitorFailed=false,
+                monitorOutput=null, monitorOutputs=emptyList())}
             runCatching {finishSegment("stopped")}.onFailure {mutable.update {s->s.copy(error=it.message)}}
             refreshFiles()
             while (true) {

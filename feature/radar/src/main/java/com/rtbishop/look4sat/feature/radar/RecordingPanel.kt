@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -49,7 +50,7 @@ internal fun preferredRecordingSource(
         ?: available.firstOrNull {it.kind==RecordingSourceKind.MICROPHONE}
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun RecordingPanel(satellite: String,passAos: Long?,providedRecorder: IRecordingService? = null,maxElevation: Double? = null,onDismiss: ()->Unit) {
     val context=LocalContext.current
@@ -130,7 +131,28 @@ internal fun RecordingPanel(satellite: String,passAos: Long?,providedRecorder: I
                 if (state.phase == RecordingPhase.RECORDING && state.source?.kind != RecordingSourceKind.MICROPHONE) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.recording_monitor), Modifier.weight(1f))
-                        Switch(checked = state.monitoring, onCheckedChange = recorder::setMonitoring)
+                        Switch(modifier = Modifier.testTag("recording-monitor"), checked = state.monitoring, enabled = state.monitorOutput != null,
+                            onCheckedChange = recorder::setMonitoring)
+                    }
+                    Text(stringResource(R.string.recording_output), style = MaterialTheme.typography.titleSmall)
+                    if (state.monitorOutputs.isEmpty()) Text(stringResource(R.string.recording_no_output))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.monitorOutputs.forEach { output ->
+                            val label = when (output.type) {
+                                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> stringResource(R.string.recording_speaker)
+                                AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET ->
+                                    stringResource(R.string.recording_wired)
+                                AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY,
+                                AudioDeviceInfo.TYPE_USB_HEADSET -> "USB · " + output.name
+                                AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL ->
+                                    stringResource(R.string.recording_line_out) + " · " + output.name
+                                else -> "Bluetooth · " + output.name
+                            }
+                            val duplicate = state.monitorOutputs.count { it.type == output.type && it.name == output.name } > 1
+                            FilterChip(selected = state.monitorOutput == output,
+                                onClick = { recorder.selectMonitorOutput(output) },
+                                label = { Text(if (duplicate) "$label #${output.id}" else label) })
+                        }
                     }
                     if (state.monitorFailed) Text(stringResource(R.string.recording_monitor_failed),
                         color = MaterialTheme.colorScheme.error)
