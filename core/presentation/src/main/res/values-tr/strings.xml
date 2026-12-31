@@ -204,20 +204,6 @@
     <string name="prefs_highlight_mid">Orta %1$d-%2$d°</string>
     <string name="prefs_highlight_high">Yüksek &gt; %1$d°</string>
 
-    <string name="prefs_outro_title">Teşekkürler</string>
-    <string name="prefs_outro_thanks" translatable="false">
-        • Look4Sat users and contributors!
-        \n• Arty Bishop and atsunatsu/Look4Sat contributors
-        \n• CS GROUP, Orekit and Hipparchus contributors (Apache-2.0)
-        \n• jl1nie/mfsk-core and WSJT-X contributors (FT4/JTTY)
-        \n• David A. B. Johnson (predict4java)
-        \n• Dave Moten (predict4java)
-        \n• Alexandru Csete (Gpredict)
-        \n• Dr T.S. Kelso (Celestrak)
-        \n• Libre Space Foundation (SatNOGS)
-        \n• BG7NTA BG5JSU (CW decoding feature)
-        \n• BH2VSQ BG5JSU (TianDiTu rendering support)</string>
-    <string name="prefs_outro_license">Bu uygulama herhangi bir garanti sunmaz</string>
 
     <string name="cw_console_increase_offset">Ofseti artır</string>
     <string name="cw_console_decrease_offset">Ofseti azalt</string>

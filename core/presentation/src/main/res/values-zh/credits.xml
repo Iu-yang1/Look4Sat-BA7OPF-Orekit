@@ -1,0 +1,35 @@
+<resources>
+    <string name="language_app">应用语言</string>
+    <string name="language_system">跟随系统</string>
+    <string name="prefs_outro_title">致谢与声明</string>
+    <string name="credit_development">项目开发与维护</string>
+    <string name="credit_maintainer">Look4Sat-BA7OPF-Orekit 项目主要开发者与维护者.</string>
+    <string name="credit_work">- Orekit 轨道计算引擎迁移与天文计算\n- 国际空间站 NASA 高精度星历支持\n- FT4, JTTY 数字模式集成与自动通联\n- 电台 CAT 控制, 多普勒补偿与多机型适配\n- L4S 手台控制与离线卫星跟踪\n- 天线旋转器控制与自动跟踪\n- CW 解码, 发送与操作界面\n- 卫星通联日志, LoTW 签名上传与同步\n- 天地图渲染与地图功能改进\n- 音频路由, 录音与实时监听\n- 项目架构优化, 上游同步及持续维护</string>
+    <string name="credit_thanks">特别鸣谢</string>
+    <string name="credit_ba7opf">感谢为本项目提供优秀的上游版本, 并持续推动 Look4Sat 在业余卫星通信领域的发展.</string>
+    <string name="credit_bh2vsq">感谢在天地图渲染, 卫星过境日程, 日志同步, 界面优化及 JTTY 相关技术方面的贡献.</string>
+    <string name="credit_bg7nta">感谢在 CW 解码功能方面提供的技术支持.</string>
+    <string name="credit_ba7ndz">感谢在 Icom IC-705 WLAN 无线连接功能方面提供的支持与协助.</string>
+    <string name="credit_projects">开源项目与技术支持</string>
+    <string name="credit_original">Look4Sat 原作者</string>
+    <string name="credit_orbits">轨道力学, 天文计算与数学计算</string>
+    <string name="credit_mfsk">FT4, JTTY 数字通信核心</string>
+    <string name="credit_wsjt">感谢开发团队提供数字通信协议与算法参考</string>
+    <string name="credit_wlan">IC-705 WLAN 通信协议实现参考</string>
+    <string name="credit_sstv">感谢项目贡献者提供 SSTV 慢扫描电视解码支持</string>
+    <string name="credit_data">数据与服务支持</string>
+    <string name="credit_tle">卫星轨道数据</string>
+    <string name="credit_iss">国际空间站高精度星历</string>
+    <string name="credit_amsat">业余卫星轨道根数, 资料与运行状态</string>
+    <string name="credit_satnogs">卫星及转发器数据</string>
+    <string name="credit_lotw">全球通联日志与确认服务</string>
+    <string name="credit_log">通联日志管理服务</string>
+    <string name="credit_osm">感谢所有贡献者提供开放地图数据</string>
+    <string name="credit_tianditu">天地图</string>
+    <string name="credit_maps">地理信息与地图服务</string>
+    <string name="credit_community">感谢业余无线电社区</string>
+    <string name="credit_message">感谢每一位参与开发, 测试, 翻译, 问题反馈, 设备适配及提出改进建议的业余无线电爱好者.\n\n每一次真实的卫星通联, 每一份测试报告, 每一个改进建议, 都在帮助这个项目不断进步.\n\n愿我们在每一次卫星过境时, 都能听见彼此的声音.</string>
+    <string name="credit_license">开源许可与声明</string>
+    <string name="credit_notice">Look4Sat-BA7OPF-Orekit 是基于 Arty Bishop 原版 Look4Sat 及 BA7OPF 改进版独立开发与维护的非官方开源分支, 采用 Orekit 进行轨道与天文计算.\n\n本项目与上游 Look4Sat, Orekit 及相关机构不存在官方隶属或背书关系.\n\n本软件遵循 GNU GPL v3.0 开源许可协议. 第三方组件保留其各自的版权及许可声明. 本程序不提供任何形式的担保.</string>
+    <string name="credit_home">项目主页</string>
+</resources>

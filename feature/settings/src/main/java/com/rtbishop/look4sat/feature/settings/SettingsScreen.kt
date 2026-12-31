@@ -642,7 +642,7 @@ private fun SettingsScreen(
                 }
             }
             item { ProjectWikiCard(onClick = { showProjectWiki = true }) }
-            item { CardCredits() }
+            item { CreditsPanel() }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 CardButton(
                     onClick = { showUpdateChecker = true },
@@ -655,7 +655,7 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun CollapsibleSettingsSection(
+internal fun CollapsibleSettingsSection(
     titleResId: Int,
     expanded: Boolean,
     onToggle: () -> Unit,
@@ -851,6 +851,8 @@ private fun DisplaySettingsCard(
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
+        LanguagePicker()
+        HorizontalDivider()
         var densityScale by remember(settings.displayDensityScale) { mutableFloatStateOf(settings.displayDensityScale) }
         val systemDensity = androidx.compose.ui.platform.LocalDensity.current.density / settings.displayDensityScale
         Text(stringResource(R.string.display_density_title), style = MaterialTheme.typography.titleSmall)
@@ -1479,36 +1481,7 @@ private fun ProjectWikiCard(onClick: () -> Unit, modifier: Modifier = Modifier) 
 
 @Preview(showBackground = true)
 @Composable
-private fun CardCreditsPreview() = MainTheme { CardCredits() }
-
-@Composable
-private fun CardCredits(modifier: Modifier = Modifier) {
-    ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = stringResource(id = R.string.prefs_outro_title),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = stringResource(id = R.string.prefs_outro_notice),
-                fontSize = 12.sp
-            )
-            HorizontalDivider()
-            Text(
-                text = stringResource(id = R.string.prefs_outro_thanks),
-                fontSize = 12.sp
-            )
-            Text(
-                text = stringResource(id = R.string.prefs_outro_license),
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 12.sp
-            )
-        }
-    }
-}
+private fun CardCreditsPreview() = MainTheme { CreditsPanel() }
 
 @Composable
 private fun TopCard(onClick: () -> Unit, modifier: Modifier = Modifier, version: String) {

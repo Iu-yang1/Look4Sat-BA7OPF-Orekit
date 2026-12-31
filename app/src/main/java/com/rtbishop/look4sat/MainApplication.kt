@@ -79,8 +79,14 @@ class MainApplication : Application(), IContainerProvider, com.rtbishop.look4sat
 
     suspend fun awaitReady() { startup.first { it.ready } }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.rtbishop.look4sat.core.presentation.AppLanguage.applyLegacy(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        com.rtbishop.look4sat.core.presentation.AppLanguage.applyLegacy(this)
         if (java.io.File(noBackupFilesDir, "backup-restore-journal").exists()) retryRecovery()
         else finishStartup(MainContainer(this, ::stopForRestore))
     }

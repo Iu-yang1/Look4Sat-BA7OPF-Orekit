@@ -567,7 +567,6 @@
     <string name="prefs_highlight_mid">中 %1$d-%2$d°</string>
     <string name="prefs_highlight_high">高 &gt; %1$d°</string>
 
-    <string name="prefs_outro_title">致謝與宣告</string>
     <string name="prefs_project_wiki">Project Wiki</string>
     <string name="project_wiki_intro">Look4Sat-BA7OPF-Orekit 是基于 Look4Sat 的定制版，保留上游全部功能，并新增：</string>
     <string name="project_wiki_section_logbook">衛星通聯日誌與 LoTW</string>
@@ -581,26 +580,6 @@
     <string name="project_wiki_section_grids">通聯網格地圖</string>
     <string name="project_wiki_grids_1">已通聯網格——LoTW/Wavelog 同步的網格在地圖上標綠，支援獎狀邊界和首通呼號標籤；點格子看該網格的通聯記錄，還能一鍵去匹配友臺。</string>
     <string name="project_wiki_grids_how">用法：地圖頁開啟網格模式 → 設定裡同步 LoTW/Wavelog。</string>
-    <string name="prefs_outro_thanks" translatable="false">
-        • Look4Sat 所有用户及贡献者!
-        \n• Arty Bishop 和 atsunatsu/Look4Sat 貢獻者
-        \n• CS GROUP、Orekit 和 Hipparchus 貢獻者（Apache-2.0）
-        \n• jl1nie/mfsk-core 和 WSJT-X 貢獻者（FT4/JTTY）
-        \n• David A. B. Johnson (predict4java)
-        \n• Dave Moten (predict4java)
-        \n• Alexandru Csete (Gpredict)
-        \n• Dr T.S. Kelso (Celestrak)
-        \n• Libre Space Foundation (SatNOGS)
-        \n• xdsopl 和 Robot36 贡献者!
-        \n• BG7NTA BG5JSU（CW解码功能）
-        \n• BH2VSQ BG5JSU（天地图渲染支持）
-        \n• BG5JSU（LoTW上传支持）
-    </string>
-    <string name="prefs_outro_notice">Look4Sat-BA7OPF-Orekit 是基於 Look4Sat（GPL-3.0）的非官方修改版，基於 BA7OPF 開發的基礎上進行額外修改，採用 Orekit 進行軌道與天文計算。與上游 Look4Sat 及 Orekit 專案無隸屬關係，亦未獲其背書。
-\n上游專案：https://github.com/rt-bishop/Look4Sat
-\n持續合併上游：https://github.com/atsunatsu/Look4Sat
-\nOrekit：https://www.orekit.org（Apache-2.0）</string>
-<string name="prefs_outro_license">基於 GNU GPL v3 許可 · 本程式不提供任何保修</string>
 
     <!-- 匹配页 Mutual match page -->
     <string name="mutual_title">過境匹配</string>

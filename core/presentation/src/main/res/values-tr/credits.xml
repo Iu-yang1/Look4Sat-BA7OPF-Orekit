@@ -1,0 +1,35 @@
+<resources>
+    <string name="language_app">Uygulama dili</string>
+    <string name="language_system">Sistem dilini kullan</string>
+    <string name="prefs_outro_title">Teşekkürler ve bildirimler</string>
+    <string name="credit_development">Geliştirme ve bakım</string>
+    <string name="credit_maintainer">Look4Sat-BA7OPF-Orekit projesinin baş geliştiricisi ve bakım sorumlusu.</string>
+    <string name="credit_work">- Orekit altyapısına geçiş ve astronomik hesaplamalar\n- ISS için hassas NASA efemerisleri\n- FT4 ve JTTY entegrasyonu ve otomatik görüşmeler\n- CAT kontrolü, Doppler düzeltmesi ve telsiz desteği\n- L4S el telsizi kontrolü ve çevrimdışı uydu takibi\n- Anten rotoru kontrolü ve otomatik takip\n- CW çözme, gönderme ve kullanıcı arayüzü\n- Uydu görüşme günlüğü, imzalı LoTW yüklemeleri ve eşitleme\n- TianDiTu haritaları ve harita iyileştirmeleri\n- Ses yönlendirme, kayıt ve canlı dinleme\n- Mimari iyileştirmeler, ana projeyle eşitleme ve bakım</string>
+    <string name="credit_thanks">Özel teşekkürler</string>
+    <string name="credit_ba7opf">Temel sürüm ve amatör uydu haberleşmesi için Look4Sat geliştirmelerine devam ettiği için.</string>
+    <string name="credit_bh2vsq">TianDiTu haritaları, geçiş takvimi, günlük eşitleme, arayüz ve JTTY katkıları için.</string>
+    <string name="credit_bg7nta">CW çözme konusundaki teknik desteği için.</string>
+    <string name="credit_ba7ndz">Icom IC-705 WLAN bağlantısına verdiği destek için.</string>
+    <string name="credit_projects">Açık kaynak ve teknik destek</string>
+    <string name="credit_original">Look4Sat projesinin ilk geliştiricisi</string>
+    <string name="credit_orbits">Yörünge mekaniği, astronomi ve sayısal hesaplamalar</string>
+    <string name="credit_mfsk">FT4 ve JTTY sayısal haberleşme çekirdeği</string>
+    <string name="credit_wsjt">Sayısal protokoller ve referans algoritmalarını geliştiren ekip</string>
+    <string name="credit_wlan">IC-705 WLAN için örnek uygulama</string>
+    <string name="credit_sstv">Robot36 ekibinden SSTV çözme desteği</string>
+    <string name="credit_data">Veriler ve hizmetler</string>
+    <string name="credit_tle">Uydu yörünge verileri</string>
+    <string name="credit_iss">Hassas ISS efemerisleri</string>
+    <string name="credit_amsat">Amatör uyduların yörünge elemanları, bilgileri ve durumu</string>
+    <string name="credit_satnogs">Uydu ve transponder verileri</string>
+    <string name="credit_lotw">Dünya çapında görüşme kaydı ve onayı</string>
+    <string name="credit_log">Günlük yönetimi</string>
+    <string name="credit_osm">OpenStreetMap katılımcılarından açık harita verileri</string>
+    <string name="credit_tianditu">TianDiTu</string>
+    <string name="credit_maps">Coğrafi bilgi ve harita hizmetleri</string>
+    <string name="credit_community">Amatör telsiz topluluğuna teşekkürler</string>
+    <string name="credit_message">Geliştirme, test, çeviri, hata bildirimi, cihaz uyarlaması ve önerileriyle katkı sağlayan herkese teşekkürler.\n\nHer uydu görüşmesi, test raporu ve öneri projeyi geliştiriyor.\n\nHer geçişte birbirimizi duyabilmek dileğiyle.</string>
+    <string name="credit_license">Lisans ve sorumluluk reddi</string>
+    <string name="credit_notice">Look4Sat-BA7OPF-Orekit, Arty Bishop tarafından geliştirilen Look4Sat ve BA7OPF sürümüne dayanan bağımsız, resmi olmayan bir projedir. Yörünge ve astronomi hesaplamaları için Orekit kullanır.\n\nLook4Sat, Orekit veya ilgili kuruluşlarla resmi bir bağı veya onların onayı yoktur.\n\nYazılım GNU GPL v3.0 ile lisanslanmıştır ve garanti verilmez. Üçüncü taraf bileşenlerinin telif hakları ve lisansları saklıdır.</string>
+    <string name="credit_home">Proje sayfası</string>
+</resources>

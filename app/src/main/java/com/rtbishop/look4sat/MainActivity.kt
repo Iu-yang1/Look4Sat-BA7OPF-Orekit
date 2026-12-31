@@ -49,6 +49,10 @@ import kotlinx.coroutines.Job
 import com.rtbishop.look4sat.core.presentation.R as CoreR
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(com.rtbishop.look4sat.core.presentation.AppLanguage.activityContext(base))
+    }
+
     private var foregroundStartJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {

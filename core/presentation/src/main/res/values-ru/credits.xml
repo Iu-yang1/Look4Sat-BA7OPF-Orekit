@@ -1,0 +1,35 @@
+<resources>
+    <string name="language_app">Язык приложения</string>
+    <string name="language_system">Как в системе</string>
+    <string name="prefs_outro_title">Благодарности и сведения</string>
+    <string name="credit_development">Разработка и сопровождение</string>
+    <string name="credit_maintainer">Основной разработчик и сопровождающий проекта Look4Sat-BA7OPF-Orekit.</string>
+    <string name="credit_work">- Переход на Orekit и астрономические расчеты\n- Высокоточные эфемериды МКС от NASA\n- Интеграция FT4 и JTTY и автоматические радиосвязи\n- Управление CAT, коррекция Доплера и поддержка трансиверов\n- Управление L4S и автономное слежение за спутниками\n- Управление поворотным устройством антенны и автосопровождение\n- Декодирование, передача и интерфейс CW\n- Аппаратный журнал, подписанная отправка и синхронизация LoTW\n- Отображение TianDiTu и улучшение карт\n- Маршрутизация звука, запись и прослушивание в реальном времени\n- Улучшение архитектуры, интеграция изменений основного проекта и сопровождение</string>
+    <string name="credit_thanks">Особая благодарность</string>
+    <string name="credit_ba7opf">За базовую версию и развитие Look4Sat для любительской спутниковой связи.</string>
+    <string name="credit_bh2vsq">За карты TianDiTu, расписание пролетов, синхронизацию журнала, улучшение интерфейса и вклад в JTTY.</string>
+    <string name="credit_bg7nta">За техническую поддержку декодирования CW.</string>
+    <string name="credit_ba7ndz">За помощь с подключением Icom IC-705 по WLAN.</string>
+    <string name="credit_projects">Открытые проекты и техническая поддержка</string>
+    <string name="credit_original">Автор оригинального Look4Sat</string>
+    <string name="credit_orbits">Орбитальная механика, астрономия и численные методы</string>
+    <string name="credit_mfsk">Ядро цифровой связи FT4 и JTTY</string>
+    <string name="credit_wsjt">Команда разработчиков цифровых протоколов и эталонных алгоритмов</string>
+    <string name="credit_wlan">Пример реализации протокола IC-705 WLAN</string>
+    <string name="credit_sstv">Декодирование SSTV от участников Robot36</string>
+    <string name="credit_data">Данные и сервисы</string>
+    <string name="credit_tle">Орбитальные данные спутников</string>
+    <string name="credit_iss">Высокоточные эфемериды МКС</string>
+    <string name="credit_amsat">Элементы орбит, сведения и статус любительских спутников</string>
+    <string name="credit_satnogs">Данные спутников и транспондеров</string>
+    <string name="credit_lotw">Всемирная регистрация и подтверждение радиосвязей</string>
+    <string name="credit_log">Ведение аппаратного журнала</string>
+    <string name="credit_osm">Открытые карты участников OpenStreetMap</string>
+    <string name="credit_tianditu">TianDiTu</string>
+    <string name="credit_maps">Геоданные и карты</string>
+    <string name="credit_community">Спасибо радиолюбительскому сообществу</string>
+    <string name="credit_message">Спасибо всем, кто разрабатывает, тестирует, переводит, сообщает об ошибках, адаптирует оборудование и предлагает улучшения.\n\nКаждая спутниковая связь, отчет об испытаниях и предложение помогают проекту стать лучше.\n\nДо встречи в эфире на каждом пролете!</string>
+    <string name="credit_license">Лицензия и отказ от гарантий</string>
+    <string name="credit_notice">Look4Sat-BA7OPF-Orekit является независимой неофициальной версией на основе Look4Sat от Arty Bishop и версии BA7OPF. Для орбитальных и астрономических расчетов используется Orekit.\n\nПроект не связан официально с Look4Sat, Orekit или другими соответствующими организациями и не имеет их одобрения.\n\nПрограмма распространяется по GNU GPL v3.0 без гарантий. Сторонние компоненты сохраняют свои авторские права и лицензии.</string>
+    <string name="credit_home">Страница проекта</string>
+</resources>

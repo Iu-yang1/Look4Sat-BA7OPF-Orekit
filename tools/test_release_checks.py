@@ -7,6 +7,19 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class ReleaseCheckContracts(unittest.TestCase):
+    def test_localized_credits_and_language_picker(self):
+        resources = ROOT / "core/presentation/src/main/res"
+        keys = {e.attrib["name"] for e in ET.parse(resources / "values/credits.xml").getroot()}
+        self.assertTrue({"credit_maintainer", "credit_ba7ndz", "language_system", "language_app"} <= keys)
+        for suffix in ("", "-es", "-ru", "-si", "-tr", "-uk", "-zh", "-b+zh+Hant"):
+            entries = ET.parse(resources / ("values" + suffix) / "credits.xml").getroot()
+            self.assertCountEqual(keys, [e.attrib["name"] for e in entries], suffix)
+            for entry in entries:
+                self.assertTrue(entry.text and entry.text.strip(), suffix)
+                self.assertNotRegex(entry.text, r"[，。！？、：；（）【】《》“”‘’…—·]", suffix)
+            self.assertIn("IC-705", entries.find("./string[@name='credit_ba7ndz']").text)
+            self.assertEqual(11, entries.find("./string[@name='credit_work']").text.count(r"\n- ") + 1)
+
     def test_required_suites_are_not_omitted(self):
         script = (ROOT / "tools/check-release.ps1").read_text(encoding="utf-8")
         for module in ("ft4", "jtty", "settings", "logbook", "backup", "map", "radar", "selfcheck"):

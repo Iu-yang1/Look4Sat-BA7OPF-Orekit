@@ -1,0 +1,35 @@
+<resources>
+    <string name="language_app">Idioma de la aplicación</string>
+    <string name="language_system">Usar el del sistema</string>
+    <string name="prefs_outro_title">Créditos y avisos</string>
+    <string name="credit_development">Desarrollo y mantenimiento</string>
+    <string name="credit_maintainer">Responsable principal del desarrollo y mantenimiento de Look4Sat-BA7OPF-Orekit.</string>
+    <string name="credit_work">- Migración a Orekit y cálculos astronómicos\n- Efemérides precisas de la NASA para la ISS\n- Integración de FT4 y JTTY y contactos automáticos\n- Control CAT, corrección Doppler y compatibilidad con radios\n- Control de portátiles L4S y seguimiento sin conexión\n- Control del rotor de antena y seguimiento automático\n- Decodificación, transmisión e interfaz de CW\n- Libro de guardia, envíos firmados y sincronización con LoTW\n- Mapas de TianDiTu y mejoras cartográficas\n- Enrutamiento, grabación y escucha en directo\n- Arquitectura, integración de cambios del proyecto base y mantenimiento</string>
+    <string name="credit_thanks">Agradecimientos especiales</string>
+    <string name="credit_ba7opf">Por la edición base y el desarrollo continuo de Look4Sat para los radioaficionados que operan vía satélite.</string>
+    <string name="credit_bh2vsq">Por los mapas de TianDiTu, la agenda de pases, la sincronización del registro, la interfaz y las aportaciones a JTTY.</string>
+    <string name="credit_bg7nta">Por el apoyo técnico para la decodificación de CW.</string>
+    <string name="credit_ba7ndz">Por la ayuda con la conexión WLAN del Icom IC-705.</string>
+    <string name="credit_projects">Código abierto y apoyo técnico</string>
+    <string name="credit_original">Autor original de Look4Sat</string>
+    <string name="credit_orbits">Mecánica orbital, astronomía y cálculo numérico</string>
+    <string name="credit_mfsk">Núcleo digital de FT4 y JTTY</string>
+    <string name="credit_wsjt">Equipo de protocolos digitales y algoritmos de referencia</string>
+    <string name="credit_wlan">Implementación de referencia para WLAN del IC-705</string>
+    <string name="credit_sstv">Decodificación de SSTV por los colaboradores de Robot36</string>
+    <string name="credit_data">Datos y servicios</string>
+    <string name="credit_tle">Datos orbitales</string>
+    <string name="credit_iss">Efemérides precisas de la ISS</string>
+    <string name="credit_amsat">Elementos orbitales, información y estado de satélites de radioaficionados</string>
+    <string name="credit_satnogs">Datos de satélites y transpondedores</string>
+    <string name="credit_lotw">Registro y confirmación mundial de contactos</string>
+    <string name="credit_log">Gestión del libro de guardia</string>
+    <string name="credit_osm">Datos abiertos de los colaboradores de OpenStreetMap</string>
+    <string name="credit_tianditu">TianDiTu</string>
+    <string name="credit_maps">Información geográfica y mapas</string>
+    <string name="credit_community">Gracias a la comunidad de radioaficionados</string>
+    <string name="credit_message">Gracias a quienes desarrollan, prueban, traducen, informan de errores, adaptan equipos y proponen mejoras.\n\nCada contacto vía satélite, informe de prueba y sugerencia nos ayuda a mejorar.\n\nOjalá nos escuchemos en cada pase.</string>
+    <string name="credit_license">Licencia y aviso legal</string>
+    <string name="credit_notice">Look4Sat-BA7OPF-Orekit es una versión no oficial e independiente basada en Look4Sat de Arty Bishop y en la edición de BA7OPF. Usa Orekit para cálculos orbitales y astronómicos.\n\nNo tiene afiliación ni respaldo oficial de Look4Sat, Orekit ni de entidades relacionadas.\n\nSe distribuye bajo GNU GPL v3.0, sin garantía. Los componentes de terceros conservan sus derechos y licencias.</string>
+    <string name="credit_home">Página del proyecto</string>
+</resources>
