@@ -117,6 +117,8 @@ interface ISettingsRepo {
     //endregion
 
     //region # Per-satellite calculator offset settings
+    fun catModes(uuid: String): String = ""
+    fun saveCatModes(uuid: String, modes: String) = Unit
     fun getSatelliteOffset(catnum: Int): String
     fun setSatelliteOffset(catnum: Int, offset: String)
     //endregion

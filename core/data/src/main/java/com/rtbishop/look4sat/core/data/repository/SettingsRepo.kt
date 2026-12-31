@@ -1735,6 +1735,13 @@ class SettingsRepo(
         markRadioBaseFrequenciesSynced(preferences, transponderUuid, bases)
     private val keyLegacySatelliteOffsetPrefix = "offset_khz_"
 
+    override fun catModes(uuid: String) = preferences.getString("catModes.$uuid", "").orEmpty()
+    override fun saveCatModes(uuid: String, modes: String) {
+        preferences.edit {
+            if (modes.isEmpty()) remove("catModes.$uuid") else putString("catModes.$uuid", modes)
+        }
+    }
+
     override fun getSatelliteOffset(catnum: Int): String {
         val json = preferences.getString(keySatelliteOffsets, "{}") ?: "{}"
         val stored = try {

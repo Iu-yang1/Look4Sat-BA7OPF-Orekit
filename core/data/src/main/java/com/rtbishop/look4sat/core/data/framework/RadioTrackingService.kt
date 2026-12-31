@@ -19,6 +19,7 @@ package com.rtbishop.look4sat.core.data.framework
 
 import android.bluetooth.BluetoothManager
 import android.util.Log
+import com.rtbishop.look4sat.core.domain.utility.TrackingPolicy
 import com.rtbishop.look4sat.core.domain.model.RadioControlSettings
 import com.rtbishop.look4sat.core.domain.model.SatRadio
 import com.rtbishop.look4sat.core.domain.model.parseRadioTcpEndpoint
@@ -982,8 +983,9 @@ class RadioTrackingService(
             val transponder = checkNotNull(current.selectedTransponder) { "No transponder is selected" }
             check(current.isActive && current.trackingPhase == TrackingPhase.READY) { "Satellite tracking is not ready" }
             check(current.pttState == PttState.OFF) { "PTT OFF has not been confirmed" }
-            val txMode = current.txMode
-            val rxMode = current.rxMode
+            check(current.modeWarning == null && current.rangeWarning == null) { "CAT mode or frequency not confirmed" }
+            val txMode = current.txMode?.removeSuffix("-D")
+            val rxMode = current.rxMode?.removeSuffix("-D")
             check(txMode in setOf("USB", "LSB") && rxMode in setOf("USB", "LSB")) {
                 "${request.mode} requires confirmed USB/LSB modes"
             }
@@ -1028,8 +1030,10 @@ class RadioTrackingService(
                 TransponderMapper.mapUplinkToDownlink(nominal, transponder) ?: transponder.downlinkLow
             val targets = position.frequencyPlan.targets(nominal, rxBase, calculatorPair)
             val requestedFrequency = checkNotNull(targets.txHz)
+            check(reachable(controller, control.radioModel, requestedFrequency, false)) { "TX outside radio range" }
             val requestedRx = targets.rxHz
             val receiver = if (split) controller else rxController?.takeIf { it.isConnected }
+            if (targets.rxHz != null) check(reachable(receiver, receiverModel, checkNotNull(targets.rxHz), true)) { "RX outside radio range" }
             val tuneRx = catBudget != null && requestedRx != null && receiver?.supportsFrequencyControl == true
             // A failed or cancelled transaction must not inherit confirmation from the previous slot.
             val pendingTx = RadioTuning(controller.quantizeTrackingFrequency(requestedFrequency), null, TuningEvidence.UNKNOWN)
@@ -1276,23 +1280,83 @@ class RadioTrackingService(
         }
     }
 
-    private fun controlUplinkMode(transponder: SatRadio): String? {
-        if (settingsRepo.radioControlSettings.value.radioModel == RadioControlSettings.MODEL_VERO_N76) return "FM"
-        nativeProfileMode(transponder)?.let { return when(it) {0->"FM";3->"NFM";else->"CW"} }
-        val mode = normalizeFmMode(transponder.resolvedUplinkMode())
-        return if (radioProfile(settingsRepo.radioControlSettings.value.radioModel).isL4s &&
-            mode in setOf("USB", "LSB", "SSB", "CW")) "CW" else mode
+    private val temporaryModes = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun modes(radio: SatRadio) = temporaryModes[radio.uuid] ?: settingsRepo.catModes(radio.uuid)
+
+    override fun overrideCatModes(uuid: String, modes: String, remember: Boolean) {
+        changeRadioSettings {
+            val current = _state.value
+            val radio = current.selectedTransponder?.takeIf { it.uuid == uuid } ?: return@changeRadioSettings
+            if (current.frequencyEditingLocked || hasTransmitClaim) return@changeRadioSettings
+            if (remember) {
+                settingsRepo.saveCatModes(uuid, modes)
+                temporaryModes.remove(uuid)
+            } else temporaryModes[uuid] = modes
+            if (current.isActive && current.currentPass != null) {
+                startTrackingAccepted(checkNotNull(current.currentPass), radio, current.txBaseFrequencyHz)
+            } else configureTransponder(radio)
+        }
     }
 
-    private fun controlDownlinkMode(transponder: SatRadio, txMode: String?): String? =
-        if(settingsRepo.radioControlSettings.value.radioModel == RadioControlSettings.MODEL_VERO_N76) "FM"
-        else if(nativeProfileMode(transponder)==3) "NFM"
-        else if(nativeProfileMode(transponder)==2) "USB"
-        else if(nativeProfileMode(transponder)==1) "CW"
-        else if (radioProfile(settingsRepo.radioControlSettings.value.radioModel).isL4s && txMode == "CW") "USB"
-        else normalizeFmMode(transponder.downlinkMode?.uppercase()) ?: txMode?.let {
+    private fun controlUplinkMode(transponder: SatRadio): String? {
+        val config = settingsRepo.radioControlSettings.value
+        val option = modes(transponder).substringAfter('|', "")
+        if (config.radioModel == RadioControlSettings.MODEL_VERO_N76) return "FM"
+        if (transponder.uplinkLow == null || option == "HOLD") return null
+        if (option.isEmpty()) nativeProfileMode(transponder)?.let { return when(it) {0->"FM";3->"NFM";else->"CW"} }
+        val mode = TrackingPolicy.resolve(option.ifEmpty { transponder.uplinkMode }, config.radioModel,
+            transponder.catnum, transponder.info) ?: if (option.isEmpty() && transponder.uplinkMode.isNullOrBlank())
+            TrackingPolicy.resolve(transponder.downlinkMode, config.radioModel, transponder.catnum, transponder.info)?.let {
+                TransponderMapper.mapUplinkModeToDownlinkMode(it, transponder.isInverted)
+            } else null
+        return if (radioProfile(config.radioModel).isL4s && mode in setOf("USB","LSB","CW")) "CW" else mode
+    }
+
+    private fun controlDownlinkMode(transponder: SatRadio, txMode: String?): String? {
+        val config = settingsRepo.radioControlSettings.value
+        val model = if (_state.value.splitMode || config.splitMode) config.radioModel else config.forRxEndpoint().radioModel
+        val option = modes(transponder).substringBefore('|')
+        if (option == "HOLD") return null
+        if (model == RadioControlSettings.MODEL_VERO_N76) return "FM"
+        if (option.isEmpty()) {
+            when (nativeProfileMode(transponder)) {
+                3 -> return "NFM"
+                2 -> return "USB"
+                1 -> return "CW"
+            }
+            if (radioProfile(model).isL4s && txMode == "CW") return "USB"
+        }
+        val raw = option.ifEmpty { transponder.downlinkMode }
+        if (raw.isNullOrBlank()) return txMode?.let {
             TransponderMapper.mapUplinkModeToDownlinkMode(it, transponder.isInverted)
         }
+        return TrackingPolicy.resolve(raw, model, transponder.catnum, transponder.info)
+    }
+
+    private fun reachable(radio: IRadioController?, model: String, hz: Long, rx: Boolean): Boolean {
+        val range = radio?.remoteState?.value?.capabilities?.takeIf { rx && it.maximumRxHz > 0 }
+            ?.let { it.minimumRxHz..it.maximumRxHz }
+        if (!TrackingPolicy.accepts(model, hz, rx, range)) return false
+        val target = try { trackingTarget(radio, hz, rx) } catch (_: IllegalArgumentException) { null }
+            catch (_: ArithmeticException) { null }
+        return target != null && TrackingPolicy.accepts(model, target, rx, range)
+    }
+
+    private suspend fun catAttempt(block: suspend () -> Boolean): Boolean = try {
+        block()
+    } catch (error: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        false
+    } catch (error: Exception) {
+        diagnose("tracking/command", error.message ?: error.javaClass.simpleName, ControlDiagnosticSeverity.ERROR)
+        false
+    }
+
+    private fun warnMode(message: String) {
+        _state.update { it.copy(modeWarning = message) }
+        diagnose("tracking/mode", message)
+    }
 
     private suspend fun prepareRemotePair(controller: IRadioController, sample: RadioSample) {
         val current = _state.value
@@ -1309,6 +1373,10 @@ class RadioTrackingService(
         val nominalRx = nativeBaseOverride?.rxHz ?: (checkNotNull(TransponderMapper.mapUplinkToDownlink(base, transponder)) + offset)
         val calculated = calculatorTuning?.frequencies(transponder, position, offset)
         val tx = calculated?.txHz ?: position.getUplinkFreq(base)
+        val model = settingsRepo.radioControlSettings.value.radioModel
+        check(current.txMode != null && current.modeWarning == null && reachable(controller, model, tx, false)) {
+            "TX mode or frequency not confirmed"
+        }
         val rx = calculated?.rxHz ?: position.getDownlinkFreq(nominalRx)
         check(controller.updateTrackingBases(com.rtbishop.look4sat.core.domain.repository.RadioBaseFrequencies(
             calculated?.nominalRxHz ?: nominalRx,calculated?.nominalTxHz ?: base))) { "Radio base settings changed; retry after synchronization" }
@@ -1851,6 +1919,7 @@ class RadioTrackingService(
             it.copy(
                 isActive = false,
                 trackingPhase = TrackingPhase.INITIALIZING,
+                modeWarning = null, rangeWarning = null, lastTuneMillis = null, catModes = modes(transponder),
                 waitingForCatWindow = ft4Coordination.active,
                 currentPass = pass,
                 selectedTransponder = transponder,
@@ -1916,13 +1985,13 @@ class RadioTrackingService(
                 if (settingsRepo.radioControlSettings.value.radioModel == RadioControlSettings.MODEL_YAESU_FT991 &&
                     !tx.setSplitMode(false)) return failTrackingInitialization("FT-991 TX VFO A was not confirmed")
                 Log.d(tag, "Setting TX mode: $txMode")
-                if (!tx.setMode(txMode)) return failTrackingInitialization("TX mode was not acknowledged")
+                if (!catAttempt { tx.setMode(txMode) }) warnMode("TX mode not confirmed · PTT blocked")
             }
             if (rx != null && rx.isConnected && rxMode != null && rx.supportsFrequencyControl) {
                 Log.d(tag, "Setting RX mode: $rxMode")
-                if (!rx.setMode(rxMode)) return failTrackingInitialization("RX mode was not acknowledged")
+                if (!catAttempt { rx.setMode(rxMode) }) warnMode("RX mode not confirmed · frequency only")
             }
-            if (tx != null && tx.isConnected) {
+            if (tx != null && tx.isConnected && transponder.uplinkLow != null && txMode != null) {
                 val tone = _state.value.ctcssTone.takeIf { txMode.isFmMode() }
                 val ctcssOk = if (tone != null) {
                     Log.d(tag, "Setting CTCSS: ${tone}Hz")
@@ -2015,36 +2084,36 @@ class RadioTrackingService(
             // VFO-A or MAIN = RX (downlink)
             Log.d(tag, "Duplex init: selecting RX target (VFO-A/MAIN)")
             if (!radio.setVfo(vfoA = true)) return failTrackingInitialization("RX target selection was not acknowledged")
-            if (rxNominal != null) {
+            if (rxNominal != null && reachable(radio, settingsRepo.radioControlSettings.value.radioModel, rxNominal, true)) {
                 Log.d(tag, "Duplex init: RX band for ${rxNominal}Hz")
                 if (!radio.setBand(rxNominal)) return failTrackingInitialization("RX band was not acknowledged")
                 Log.d(tag, "Duplex init: RX freq=${rxNominal}Hz")
-                val applied = if (addressedVfos) radio.setWorkingFrequency(rxNominal) else radio.setFrequency(rxNominal)
-                if (!applied) return failTrackingInitialization("RX frequency was not acknowledged")
+                val applied = catAttempt { if (addressedVfos) radio.setWorkingFrequency(rxNominal) else radio.setFrequency(rxNominal) }
+                if (!applied) failTrackingCommand("RX frequency was not acknowledged")
             }
 
             // VFO-B or SUB = TX (uplink)
             Log.d(tag, "Duplex init: selecting TX target (VFO-B/SUB)")
-            if (!addressedVfos && !radio.setVfo(vfoA = false)) return failTrackingInitialization("TX target selection was not acknowledged")
-            if (txBase != null) {
+            if (txBase != null && !addressedVfos && !radio.setVfo(vfoA = false)) return failTrackingInitialization("TX target selection was not acknowledged")
+            if (txBase != null && reachable(radio, settingsRepo.radioControlSettings.value.radioModel, txBase, false)) {
                 Log.d(tag, "Duplex init: TX band for ${txBase}Hz")
                 if (!radio.setBand(txBase)) return failTrackingInitialization("TX band was not acknowledged")
                 Log.d(tag, "Duplex init: TX freq=${txBase}Hz")
-                val applied = if (addressedVfos) radio.setTxVfoFrequency(txBase) else radio.setFrequency(txBase)
-                if (!applied) return failTrackingInitialization("TX frequency was not acknowledged")
+                val applied = catAttempt { if (addressedVfos) radio.setTxVfoFrequency(txBase) else radio.setFrequency(txBase) }
+                if (!applied) failTrackingCommand("TX frequency was not acknowledged")
             }
-            if (!radio.setSplitModes(rxMode = rxMode, txMode = txMode)) {
-                return failTrackingInitialization("Split VFO modes were not acknowledged or verified")
+            if ((rxMode != null || txMode != null) && !catAttempt { radio.setSplitModes(rxMode, txMode) }) {
+                warnMode("Split modes not confirmed · PTT blocked")
             }
             val splitTone = _state.value.ctcssTone.takeIf { txMode.isFmMode() }
             Log.d(tag, "Split init: TX CTCSS=${splitTone ?: "OFF"}")
-            if ((!addressedVfos || txBase != null) && !configureSplitTone(radio,splitTone,txMode,transponder)) {
+            if (txBase != null && txMode != null && !configureSplitTone(radio,splitTone,txMode,transponder)) {
                 return failTrackingInitialization("CTCSS command was not acknowledged")
             }
 
             // Enable ordinary split when dedicated satellite mode is not selected.
             Log.d(tag, "Split init: returning to VFO-A, then enabling SPLIT mode")
-            if (!radio.setVfo(vfoA = true) || (!isSatelliteMode && !radio.setSplitMode(enabled = !addressedVfos || txBase != null))) {
+            if (!radio.setVfo(vfoA = true) || (!isSatelliteMode && !radio.setSplitMode(enabled = txBase != null))) {
                 return failTrackingInitialization("Split mode was not acknowledged")
             }
 
@@ -2379,8 +2448,17 @@ class RadioTrackingService(
                         if (ft4Coordination.active || raw == null) raw else
                             com.rtbishop.look4sat.core.domain.utility.FrequencyTrackingPolicy.target(
                                 raw, confirmed, radio?.trackingResolutionHz ?: 1L)
-                    val desiredTx = planned(targets.txHz, lastSetTx, tx)
-                    val desiredRx = planned(targets.rxHz, lastSetRx, rx)
+                    val txBlocked = targets.txHz?.let { !reachable(tx, controlSettings.radioModel, it, false) } == true
+                    val rxBlocked = targets.rxHz?.let { !reachable(rx, rxModel, it, true) } == true
+                    if (txBlocked) { lastSetTx = null; txEvidence = null }
+                    if (rxBlocked) { lastSetRx = null; rxEvidence = null }
+                    val warning = listOfNotNull(
+                        if (txBlocked) "TX ${targets.txHz} Hz" else null,
+                        if (rxBlocked) "RX ${targets.rxHz} Hz" else null
+                    ).joinToString().takeIf { it.isNotEmpty() }?.plus(" outside range · retrying")
+                    val desiredTx = if (txBlocked || rxBlocked && tx?.supportsAtomicPair == true && split) null
+                        else planned(targets.txHz, lastSetTx, tx)
+                    val desiredRx = if (rxBlocked) null else planned(targets.rxHz, lastSetRx, rx)
                     // The FT4 lease preloads the slot-midpoint frequency. Hold both CAT legs
                     // until the waveform ends so no synthesizer step occurs under modulation.
                     if (mayTune && (budget != null || !ft4Coordination.active) &&
@@ -2407,7 +2485,7 @@ class RadioTrackingService(
                         var wroteRx = false
                         var attemptedTx = false
                         var attemptedRx = false
-                        if (presetSingle && tx?.isConnected == true) {
+                        if (presetSingle && tx?.isConnected == true && !rxBlocked) {
                             val ic820ReceiveFirst =
                                 controlSettings.radioModel == RadioControlSettings.MODEL_ICOM_IC820 && ft4Coordination.active
                             // Digital preparation owns the final verified pair before
@@ -2479,7 +2557,7 @@ class RadioTrackingService(
                         if (txWriteAllowed && tx?.isConnected == true && desiredTx != null &&
                             tx.quantizeTrackingFrequency(desiredTx) != lastSetTx) {
                             attemptedTx = true
-                            val ok = if (split) tx.setTxVfoFrequency(desiredTx) else tx.setFrequency(desiredTx)
+                            val ok = catAttempt { if (split) tx.setTxVfoFrequency(desiredTx) else tx.setFrequency(desiredTx) }
                             wroteTx = ok
                             if (!ok) {
                                 txEvidence = RadioTuning(tx.quantizeTrackingFrequency(desiredTx), null, TuningEvidence.UNKNOWN)
@@ -2493,7 +2571,7 @@ class RadioTrackingService(
                                 delay(controlSettings.sharedBusCommandDelayMillis)
                             }
                             attemptedRx = true
-                            val ok = if (split) rx.setWorkingFrequency(desiredRx) else rx.setFrequency(desiredRx)
+                            val ok = catAttempt { if (split) rx.setWorkingFrequency(desiredRx) else rx.setFrequency(desiredRx) }
                             wroteRx = ok
                             if (!ok) {
                                 rxEvidence = RadioTuning(rx.quantizeTrackingFrequency(desiredRx), null, TuningEvidence.UNKNOWN)
@@ -2533,6 +2611,9 @@ class RadioTrackingService(
                             rxFrequencyHz = observedRx,
                             txTuning = txEvidence,
                             rxTuning = rxEvidence,
+                            rangeWarning = warning,
+                            lastTuneMillis = if (txEvidence?.confirmed == true || rxEvidence?.confirmed == true)
+                                clock.nowMillis() else it.lastTuneMillis,
                             targetTxFrequencyHz = trackingTarget(tx,desiredTx,false),
                             targetRxFrequencyHz = trackingTarget(rx,desiredRx,true),
                             nominalTxFrequencyHz = base,
@@ -2552,6 +2633,9 @@ class RadioTrackingService(
                 currentCoroutineContext().ensureActive()
                 if (window != null) diagnose("tracking/ft4-window",
                     "slot=${window.nextSlotUtcMillis} finished=${clock.nowMillis()} ${cancelled.message ?: "CAT window expired"}")
+                tuningRevision.incrementAndGet()
+            } catch (error: java.io.IOException) {
+                failTrackingCommand(error.message ?: "CAT I/O error")
                 tuningRevision.incrementAndGet()
             }
             val interval = settingsRepo.radioControlSettings.value.let {
@@ -2622,7 +2706,7 @@ class RadioTrackingService(
             val txModeOk: Boolean
             val rxModeOk: Boolean
             if (split) {
-                val modesOk = tx?.setSplitModes(rxMode, txMode) ?: false
+                val modesOk = rxMode == null && txMode == null || tx?.setSplitModes(rxMode, txMode) == true
                 txModeOk = modesOk
                 rxModeOk = modesOk
             } else {
@@ -2630,7 +2714,7 @@ class RadioTrackingService(
                 rxModeOk = rxMode?.let { mode -> rx?.takeIf { it.supportsFrequencyControl }?.setMode(mode) } ?: true
             }
             val tone = _state.value.ctcssTone.takeIf { txMode.isFmMode() }
-            val ctcssOk = if (split) {
+            val ctcssOk = if (txMode == null || transponder.uplinkLow == null) true else if (split) {
                 tx != null && configureSplitTone(tx,tone,txMode,transponder)
             } else if (tx == null || !tx.isConnected) {
                 true
@@ -2911,6 +2995,7 @@ class RadioTrackingService(
         _state.update {
             it.copy(
                 selectedTransponder = transponder,
+                catModes = modes(transponder), modeWarning = null, rangeWarning = null,
                 txBaseFrequencyHz = txCenter,
                 nominalTxFrequencyHz = txCenter,
                 nominalRxFrequencyHz = rxNominal,
@@ -3075,13 +3160,8 @@ class RadioTrackingService(
     }
 }
 
-private fun SatRadio.resolvedUplinkMode(): String? =
-    uplinkMode?.uppercase() ?: downlinkMode?.let {
-        TransponderMapper.mapUplinkModeToDownlinkMode(it.uppercase(), isInverted)
-    }
-
 private fun String?.isFmMode(): Boolean = this?.uppercase() in setOf("FM", "FMN", "FM-N", "NFM")
-private fun normalizeFmMode(mode:String?):String? = if(mode in setOf("FMN","FM-N")) "NFM" else mode
+
 
 private fun SatRadio.uplinkCenterFrequency(): Long? {
     val low = uplinkLow
