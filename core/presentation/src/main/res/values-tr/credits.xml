@@ -11,6 +11,7 @@
     <string name="credit_bg7nta">CW çözme için teknik destek verdi.</string>
     <string name="credit_ba7ndz">Icom IC-705 WLAN bağlantısına yardımcı oldu.</string>
     <string name="credit_projects">Açık kaynak ve teknik destek</string>
+    <string name="credit_upstream">Özgün ve temel sürümler</string>
     <string name="credit_original">Look4Sat projesinin ilk geliştiricisi</string>
     <string name="credit_orbits">Yörünge mekaniği, astronomi ve sayısal hesaplamalar</string>
     <string name="credit_mfsk">FT4 ve JTTY sayısal haberleşme çekirdeği</string>

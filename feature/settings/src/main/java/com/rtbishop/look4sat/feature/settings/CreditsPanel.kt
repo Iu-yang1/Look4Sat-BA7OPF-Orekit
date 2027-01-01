@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -65,14 +66,12 @@ internal fun CreditsPanel() {
                     style = type.titleLarge, fontWeight = FontWeight.SemiBold)
                 OrbitMark()
             }
-            Credit("BG5JSU (Iu-yang1)", R.string.credit_maintainer, "https://github.com/Iu-yang1")
+            MaintainerCredit()
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outlineVariant)
             Text(stringResource(R.string.credit_thanks), Modifier.semantics { heading() },
                 style = type.titleSmall, color = colors.onSurfaceVariant)
-            Contributor("BA7OPF", R.string.credit_ba7opf, UPSTREAM)
-            Contributor("BH2VSQ", R.string.credit_bh2vsq, "https://github.com/BH2VSQ")
-            Contributor("BG7NTA", R.string.credit_bg7nta)
-            Contributor("BA7NDZ", R.string.credit_ba7ndz)
+            UpstreamEditionCredit()
+            CollaboratorCredits()
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = colors.outlineVariant)
             Text(stringResource(R.string.credit_message), style = type.bodyMedium)
             Text("73 de BG5JSU", Modifier.align(Alignment.End).padding(top = 8.dp),
@@ -108,20 +107,7 @@ internal fun CreditsPanel() {
         cancelText = stringResource(R.string.maintenance_back)
     ) { padding ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = padding, vertical = 12.dp)) {
-            if (details == 1) CreditSection(R.string.credit_development) {
-                Credit("BG5JSU (Iu-yang1)", R.string.credit_maintainer, "https://github.com/Iu-yang1")
-                Contributor("BA7OPF", R.string.credit_ba7opf, UPSTREAM)
-                Contributor("BH2VSQ", R.string.credit_bh2vsq, "https://github.com/BH2VSQ")
-                Contributor("BG7NTA", R.string.credit_bg7nta)
-                Contributor("BA7NDZ", R.string.credit_ba7ndz)
-                Credit("Arty Bishop (rt-bishop)", R.string.credit_original, ORIGINAL)
-                stringResource(R.string.credit_work).lines().forEach { line ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("-", color = colors.primary)
-                        Text(line.removePrefix("- "), style = type.bodyMedium)
-                    }
-                }
-            }
+            if (details == 1) FullCredits()
             if (details == 2) CreditSection(R.string.credit_projects) {
                 Credit(stringResource(R.string.credit_home), url = PROJECT)
                 Credit("BA7OPF (atsunatsu) / Look4Sat", url = UPSTREAM)
@@ -156,6 +142,43 @@ internal fun CreditsPanel() {
                 OfflineLicenses()
             }
         }
+    }
+}
+
+@Composable
+private fun MaintainerCredit() {
+    Credit("BG5JSU (Iu-yang1)", R.string.credit_maintainer, "https://github.com/Iu-yang1")
+}
+
+@Composable
+private fun UpstreamEditionCredit() {
+    Contributor("BA7OPF", R.string.credit_ba7opf, UPSTREAM)
+}
+
+@Composable
+private fun CollaboratorCredits() {
+    Contributor("BH2VSQ", R.string.credit_bh2vsq, "https://github.com/BH2VSQ")
+    Contributor("BG7NTA", R.string.credit_bg7nta)
+    Contributor("BA7NDZ", R.string.credit_ba7ndz)
+}
+
+@Composable
+internal fun FullCredits() {
+    CreditSection(R.string.credit_development, Modifier.testTag("credits.maintainer")) {
+        MaintainerCredit()
+        stringResource(R.string.credit_work).lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("•", color = MaterialTheme.colorScheme.primary)
+                Text(line.removePrefix("- "), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+    CreditSection(R.string.credit_upstream, Modifier.testTag("credits.upstream")) {
+        Credit("Arty Bishop (rt-bishop)", R.string.credit_original, ORIGINAL)
+        UpstreamEditionCredit()
+    }
+    CreditSection(R.string.credit_thanks, Modifier.testTag("credits.collaborators")) {
+        CollaboratorCredits()
     }
 }
 
@@ -197,8 +220,8 @@ private fun Contributor(call: String, detail: Int, url: String? = null) {
 }
 
 @Composable
-private fun CreditSection(title: Int, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun CreditSection(title: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(title), Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         HorizontalDivider()

@@ -11,6 +11,7 @@
     <string name="credit_bg7nta">为 CW 解码提供技术支持.</string>
     <string name="credit_ba7ndz">协助实现 Icom IC-705 的 WLAN 连接.</string>
     <string name="credit_projects">开源项目与技术支持</string>
+    <string name="credit_upstream">原版与上游改进版</string>
     <string name="credit_original">Look4Sat 原作者</string>
     <string name="credit_orbits">轨道力学, 天文计算与数学计算</string>
     <string name="credit_mfsk">FT4, JTTY 数字通信核心</string>

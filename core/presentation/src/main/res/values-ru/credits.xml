@@ -11,6 +11,7 @@
     <string name="credit_bg7nta">Помог с декодированием CW.</string>
     <string name="credit_ba7ndz">Помог подключить Icom IC-705 по WLAN.</string>
     <string name="credit_projects">Открытые проекты и техническая поддержка</string>
+    <string name="credit_upstream">Оригинал и базовая версия</string>
     <string name="credit_original">Автор оригинального Look4Sat</string>
     <string name="credit_orbits">Орбитальная механика, астрономия и численные методы</string>
     <string name="credit_mfsk">Ядро цифровой связи FT4 и JTTY</string>
