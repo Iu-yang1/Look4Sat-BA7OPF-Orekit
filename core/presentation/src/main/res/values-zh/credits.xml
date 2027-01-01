@@ -2,16 +2,13 @@
     <string name="language_app">应用语言</string>
     <string name="language_system">跟随系统</string>
     <string name="prefs_outro_title">致谢与声明</string>
-    <string name="credit_development">项目开发与维护</string>
     <string name="credit_maintainer">主要开发者与维护者. 负责轨道计算, 数字通联, 电台与天线控制, 以及本分支的持续维护.</string>
-    <string name="credit_work">- Orekit 轨道计算引擎迁移与天文计算\n- 国际空间站 NASA 高精度星历支持\n- FT4, JTTY 数字模式集成与自动通联\n- 电台 CAT 控制, 多普勒补偿与多机型适配\n- L4S 手台控制与离线卫星跟踪\n- 天线旋转器控制与自动跟踪\n- CW 解码, 发送与操作界面\n- 卫星通联日志, LoTW 签名上传与同步\n- 天地图渲染与地图功能改进\n- 音频路由, 录音与实时监听\n- 项目架构优化, 上游同步及持续维护</string>
     <string name="credit_thanks">特别鸣谢</string>
     <string name="credit_ba7opf">提供 Look4Sat 改进版, 为本项目奠定基础.</string>
     <string name="credit_bh2vsq">改进天地图渲染, 过境日程, 日志同步和界面, 参与 JTTY 开发.</string>
     <string name="credit_bg7nta">为 CW 解码提供技术支持.</string>
     <string name="credit_ba7ndz">协助实现 Icom IC-705 的 WLAN 连接.</string>
-    <string name="credit_projects">开源项目与技术支持</string>
-    <string name="credit_upstream">原版与上游改进版</string>
+    <string name="credit_projects">开源项目</string>
     <string name="credit_original">Look4Sat 原作者</string>
     <string name="credit_orbits">轨道力学, 天文计算与数学计算</string>
     <string name="credit_mfsk">FT4, JTTY 数字通信核心</string>
@@ -28,7 +25,6 @@
     <string name="credit_osm">感谢所有贡献者提供开放地图数据</string>
     <string name="credit_tianditu">天地图</string>
     <string name="credit_maps">地理信息与地图服务</string>
-    <string name="credit_details">查看完整贡献</string>
     <string name="credit_message">感谢每一位参与开发, 翻译, 测试和设备适配的朋友. 你们从通联现场带回的反馈, 让这个项目不断进步.\n\n期待下次过境时, 在空中听到你的声音.</string>
     <string name="credit_license">开源许可与声明</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit 是基于 Arty Bishop 原版 Look4Sat 及 BA7OPF 改进版独立开发与维护的非官方开源分支, 采用 Orekit 进行轨道与天文计算.\n\n本项目与上游 Look4Sat, Orekit 及相关机构不存在官方隶属或背书关系.\n\n本软件遵循 GNU GPL v3.0 开源许可协议. 第三方组件保留其各自的版权及许可声明. 本程序不提供任何形式的担保.</string>

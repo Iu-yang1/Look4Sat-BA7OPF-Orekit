@@ -2,16 +2,13 @@
     <string name="language_app">Мова застосунку</string>
     <string name="language_system">Як у системі</string>
     <string name="prefs_outro_title">Подяки та застереження</string>
-    <string name="credit_development">Розробка та супровід</string>
     <string name="credit_maintainer">Основний розробник і супровідник цієї версії. Відповідає за обчислення орбіт, цифрові режими, керування радіостанціями й антенами.</string>
-    <string name="credit_work">- Перехід на Orekit та астрономічні обчислення\n- Високоточні ефемериди МКС від NASA\n- Інтеграція FT4 і JTTY та автоматичні радіозв\'язки\n- Керування CAT, корекція Доплера та підтримка радіостанцій\n- Керування L4S та автономне відстеження супутників\n- Керування поворотним пристроєм антени й автосупровід\n- Декодування, передавання та інтерфейс CW\n- Апаратний журнал, підписане завантаження та синхронізація LoTW\n- Відображення TianDiTu та вдосконалення карт\n- Маршрутизація звуку, запис і прослуховування наживо\n- Архітектура, інтеграція змін основного проєкту та супровід</string>
     <string name="credit_thanks">Особлива подяка</string>
     <string name="credit_ba7opf">Створив версію Look4Sat, що стала основою проєкту.</string>
     <string name="credit_bh2vsq">Удосконалив карти TianDiTu, розклад прольотів, синхронізацію журналу й інтерфейс. Долучився до розробки JTTY.</string>
     <string name="credit_bg7nta">Надав технічну підтримку для декодування CW.</string>
     <string name="credit_ba7ndz">Допоміг підключити Icom IC-705 через WLAN.</string>
     <string name="credit_projects">Відкриті проєкти та технічна підтримка</string>
-    <string name="credit_upstream">Оригінал і базова версія</string>
     <string name="credit_original">Автор оригінального Look4Sat</string>
     <string name="credit_orbits">Орбітальна механіка, астрономія та чисельні методи</string>
     <string name="credit_mfsk">Ядро цифрового зв\'язку FT4 та JTTY</string>
@@ -28,7 +25,6 @@
     <string name="credit_osm">Відкриті карти від учасників OpenStreetMap</string>
     <string name="credit_tianditu">TianDiTu</string>
     <string name="credit_maps">Географічні дані та карти</string>
-    <string name="credit_details">Усі учасники</string>
     <string name="credit_message">Дякуємо всім, хто пише код, перекладає, тестує й адаптує обладнання. Ваш досвід роботи в ефірі допомагає нам удосконалювати проєкт.\n\nПочуємося під час наступного прольоту!</string>
     <string name="credit_license">Ліцензія та відмова від гарантій</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit є незалежною неофіційною версією на основі Look4Sat від Arty Bishop та версії BA7OPF. Для орбітальних та астрономічних обчислень використовується Orekit.\n\nПроєкт не має офіційного зв\'язку зі спільнотами Look4Sat, Orekit або відповідними організаціями та не отримував їхнього схвалення.\n\nПрограма поширюється за GNU GPL v3.0 без гарантій. Сторонні компоненти зберігають власні авторські права та ліцензії.</string>
