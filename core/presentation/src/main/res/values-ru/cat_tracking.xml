@@ -1,6 +1,8 @@
 <resources>
+    <string name="radar_menu_cat">Режимы CAT</string>
+    <string name="radar_menu_selfcheck">Самотест</string>
     <string name="cat_details">Режимы и диагностика CAT</string>
-    <string name="cat_select_first">Сначала выберите транспондер</string>
+    <string name="cat_select_first">Выберите транспондер</string>
     <string name="cat_auto">Автоматически</string>
     <string name="cat_hold">Только частота</string>
     <string name="cat_columns">База / Доплер / цель / показание (Гц)</string>

@@ -1,6 +1,8 @@
 <resources>
+    <string name="radar_menu_cat">CAT modes</string>
+    <string name="radar_menu_selfcheck">Radio check</string>
     <string name="cat_details">CAT modes and diagnostics</string>
-    <string name="cat_select_first">Select this transponder first</string>
+    <string name="cat_select_first">Select a transponder first</string>
     <string name="cat_auto">Automatic</string>
     <string name="cat_hold">Frequency only</string>
     <string name="cat_columns">Reference / Doppler / target / readback (Hz)</string>

@@ -1,10 +1,12 @@
 <resources>
+    <string name="radar_menu_cat">模式与诊断</string>
+    <string name="radar_menu_selfcheck">电台自检</string>
     <string name="cat_details">电台模式与诊断</string>
-    <string name="cat_select_first">请先选中此转发器</string>
-    <string name="cat_auto">自动识别</string>
-    <string name="cat_hold">仅控制频率</string>
-    <string name="cat_columns">基准 / 多普勒修正 / 目标 / 读回 (Hz)</string>
-    <string name="cat_copy">复制诊断信息</string>
-    <string name="cat_remember">记住此转发器的设置</string>
+    <string name="cat_select_first">请先选择转发器</string>
+    <string name="cat_auto">自动</string>
+    <string name="cat_hold">仅控频</string>
+    <string name="cat_columns">基准 / 多普勒 / 目标 / 读回 (Hz)</string>
+    <string name="cat_copy">复制诊断</string>
+    <string name="cat_remember">记住此转发器</string>
     <string name="cat_apply">应用模式</string>
 </resources>

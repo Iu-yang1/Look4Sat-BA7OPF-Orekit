@@ -3,6 +3,10 @@ package com.rtbishop.look4sat.feature.radar
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.rtbishop.look4sat.core.presentation.SharedDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,31 +23,52 @@ import com.rtbishop.look4sat.core.domain.model.SatRadio
 import com.rtbishop.look4sat.core.domain.utility.TrackingMode
 import com.rtbishop.look4sat.core.presentation.R
 
+// Collapsing a card clears the UI selection but keeps the CAT session.
+// During a switch, never apply edits to the previous transponder.
+internal fun catTargetUuid(expanded: String?, active: String?): String? =
+    active?.takeIf { expanded == null || expanded == it }
+
 @Composable
-internal fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, onAction: (RadarAction) -> Unit) {
-    val context = LocalContext.current
-    var expanded by rememberSaveable(radio.uuid) { mutableStateOf(false) }
-    val selected = radio.uuid == control.selectedTransponderUuid
-    val warning = control.catWarning.takeIf { selected }
-    OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(stringResource(R.string.cat_details) + if (expanded) "  −" else "  +")
+internal fun CatTrackingStatus(control: RadioControlSubState) {
+    val status = when {
+        control.catWarning != null -> control.catWarning
+        control.errorMessage != null || !control.isReady -> null
+        control.rxPanel.mode == null || control.catModes.contains("HOLD") -> stringResource(R.string.cat_hold)
+        else -> null
     }
-    if (selected) {
-        val limited = control.rxPanel.mode == null || control.catModes.contains("HOLD")
-        val status = when {
-            warning != null -> warning
-            control.errorMessage != null -> null
-            !control.isReady -> null
-            limited -> stringResource(R.string.cat_hold)
-            else -> null
+    if (status != null) Text(status, color = MaterialTheme.colorScheme.tertiary)
+}
+
+@Composable
+internal fun CatTrackingDialog(
+    radio: SatRadio?,
+    control: RadioControlSubState,
+    onAction: (RadarAction) -> Unit,
+    dismiss: () -> Unit
+) {
+    SharedDialog(
+        title = stringResource(R.string.cat_details),
+        onDismissRequest = dismiss,
+        onCancel = dismiss,
+        cancelText = stringResource(R.string.maintenance_back)
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = padding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (radio == null || radio.uuid != control.selectedTransponderUuid) {
+                Text(stringResource(R.string.cat_select_first))
+            } else {
+                key(radio.uuid) { CatTrackingPanel(radio, control, onAction) }
+            }
         }
-        if (status != null) Text(status, color = MaterialTheme.colorScheme.tertiary)
     }
-    if (!expanded) return
-    if (!selected) {
-        Text(stringResource(R.string.cat_select_first))
-        return
-    }
+}
+
+@Composable
+private fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, onAction: (RadarAction) -> Unit) {
+    val context = LocalContext.current
     val hold = stringResource(R.string.cat_hold)
     val auto = stringResource(R.string.cat_auto)
     val text = buildString {
@@ -59,13 +84,11 @@ internal fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, on
         if (radio.uplinkLow != null) row("TX", control.txBaseFrequencyHz, control.txDopplerHz, control.targetTxHz, control.txPanel.frequencyHz)
         appendLine("RX CAT=${control.rxPanel.isConnected} · TX CAT=${control.txPanel.isConnected} · PTT=${control.pttState}")
         append(control.catEvidence)
-        warning?.let { appendLine(); append(it) }
+        control.catWarning?.let { appendLine(); append(it) }
         control.errorMessage?.let { appendLine(); append(it) }
     }
-    Text(text, style = MaterialTheme.typography.bodySmall)
-    TextButton(onClick = {
-        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("CAT", text))
-    }) { Text(stringResource(R.string.cat_copy)) }
+    Text(radio.info, style = MaterialTheme.typography.titleSmall)
+    CatTrackingStatus(control)
     var rx by rememberSaveable(radio.uuid, control.catModes) { mutableStateOf(control.catModes.substringBefore('|')) }
     var tx by rememberSaveable(radio.uuid, control.catModes) { mutableStateOf(control.catModes.substringAfter('|', "")) }
     var persist by rememberSaveable(radio.uuid) { mutableStateOf(true) }
@@ -79,6 +102,11 @@ internal fun CatTrackingPanel(radio: SatRadio, control: RadioControlSubState, on
         val modes = if (rx.isEmpty() && tx.isEmpty()) "" else "$rx|$tx"
         onAction(RadarAction.OverrideCat(radio.uuid, modes, persist))
     }) { Text(stringResource(R.string.cat_apply)) }
+    HorizontalDivider()
+    Text(text, style = MaterialTheme.typography.bodySmall)
+    TextButton(onClick = {
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("CAT", text))
+    }) { Text(stringResource(R.string.cat_copy)) }
 }
 
 @Composable

@@ -361,6 +361,15 @@ private fun RadarScreen(
     val context = LocalContext.current
     var showMatchDialog by rememberSaveable { mutableStateOf(false) }
     var showToolsMenu by remember { mutableStateOf(false) }
+    val utilities = com.rtbishop.look4sat.core.presentation.LocalUtilityPanels.current
+    var showCat by rememberSaveable(uiState.currentPass?.catNum) { mutableStateOf(false) }
+    if (showCat) {
+        val rows = uiState.transceivers
+        val uuid = catTargetUuid(rows.selectedUuid, uiState.radioControl.selectedTransponderUuid)
+        val radio = rows.nominalTransmitters.firstOrNull { it.uuid == uuid }
+            ?: rows.transmitters.firstOrNull { it.uuid == uuid }
+        CatTrackingDialog(radio, uiState.radioControl, onAction) { showCat = false }
+    }
     var showRecording by rememberSaveable {mutableStateOf(false)}
     val recordingContainer=(context.applicationContext as IContainerProvider).getMainContainer()
     val recordingStatus by recordingContainer.recordingService.state.collectAsStateWithLifecycle()
@@ -397,7 +406,9 @@ private fun RadarScreen(
             },
             onMap = { closeToolsMenuThen(openPassMap) },
             recordingActive = recordingStatus.active,
-            onRecording = {closeToolsMenuThen {showRecording=true}}
+            onRecording = { closeToolsMenuThen { showRecording = true } },
+            onCat = { closeToolsMenuThen { showCat = true } },
+            onSelfCheck = { closeToolsMenuThen(utilities.selfCheck) }
         )
     }
     BoxWithConstraints(
@@ -586,7 +597,7 @@ private fun RadarScreen(
 
 /** Compact popup anchored to the radar toolbar's upper-right list button. */
 @Composable
-private fun RadarActionsMenu(
+internal fun RadarActionsMenu(
     expanded: Boolean,
     onToggle: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -595,7 +606,9 @@ private fun RadarActionsMenu(
     onMatch: () -> Unit,
     onMap: () -> Unit,
     recordingActive: Boolean,
-    onRecording: () -> Unit
+    onRecording: () -> Unit,
+    onCat: () -> Unit,
+    onSelfCheck: () -> Unit
 ) {
     val context = LocalContext.current
     Box(modifier = Modifier.size(48.dp)) {
@@ -632,6 +645,16 @@ private fun RadarActionsMenu(
                 iconRes = R.drawable.ic_recording,
                 label = stringResource(if (recordingActive) R.string.recording_active else R.string.recording_title),
                 onClick = onRecording
+            )
+            RadarToolMenuItem(
+                iconRes = R.drawable.ic_radios,
+                label = stringResource(R.string.radar_menu_cat),
+                onClick = onCat
+            )
+            RadarToolMenuItem(
+                iconRes = R.drawable.ic_check_on,
+                label = stringResource(R.string.radar_menu_selfcheck),
+                onClick = onSelfCheck
             )
             RadarToolMenuItem(
                 iconRes = R.drawable.ic_calendar,
