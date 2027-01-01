@@ -2,9 +2,7 @@
     <string name="language_app">යෙදුමේ භාෂාව</string>
     <string name="language_system">පද්ධතියේ භාෂාව</string>
     <string name="prefs_outro_title">ස්තුතිය සහ නිවේදන</string>
-    <string name="credit_development">සංවර්ධනය සහ නඩත්තුව</string>
     <string name="credit_maintainer">මෙම සංස්කරණයේ ප්‍රධාන සංවර්ධක සහ නඩත්තුකරු. කක්ෂ ගණනය, ඩිජිටල් ක්‍රම, රේඩියෝ සහ ඇන්ටෙනා පාලනය භාරව කටයුතු කරයි.</string>
-    <string name="credit_work">- Orekit වෙත මාරුව සහ තාරකා විද්‍යාත්මක ගණනය කිරීම්\n- ISS සඳහා NASA වෙතින් නිවැරදි කක්ෂ දත්ත\n- FT4 සහ JTTY ඒකාබද්ධ කිරීම සහ ස්වයංක්‍රීය සන්නිවේදනය\n- CAT පාලනය, ඩොප්ලර් නිවැරදි කිරීම සහ විවිධ රේඩියෝ සඳහා සහාය\n- L4S පාලනය සහ අන්තර්ජාලය නොමැතිව චන්ද්‍රිකා ලුහුබැඳීම\n- ඇන්ටෙනා භ්‍රමක පාලනය සහ ස්වයංක්‍රීය ලුහුබැඳීම\n- CW විකේතනය, සම්ප්‍රේෂණය සහ අතුරුමුහුණත\n- සන්නිවේදන සටහන්, අත්සන් කළ LoTW උඩුගත කිරීම් සහ සමමුහුර්ත කිරීම\n- TianDiTu සිතියම් සහ සිතියම් වැඩිදියුණු කිරීම්\n- ශ්‍රව්‍ය මාර්ග, පටිගත කිරීම සහ සජීවීව සවන්දීම\n- මෘදුකාංග ව්‍යුහය වැඩිදියුණු කිරීම, මුල් ව්‍යාපෘතිය සමඟ සමමුහුර්ත කිරීම සහ නඩත්තුව</string>
     <string name="credit_thanks">විශේෂ ස්තුතිය</string>
     <string name="credit_ba7opf">මෙම ව්‍යාපෘතියට පදනම් වූ Look4Sat සංස්කරණය නිර්මාණය කළේය.</string>
     <string name="credit_bh2vsq">TianDiTu සිතියම්, කාලසටහන්, සටහන් සමමුහුර්ත කිරීම සහ අතුරුමුහුණත වැඩිදියුණු කර JTTY සඳහා දායක විය.</string>
@@ -27,7 +25,6 @@
     <string name="credit_osm">OpenStreetMap දායකයන්ගේ විවෘත සිතියම් දත්ත</string>
     <string name="credit_tianditu">TianDiTu</string>
     <string name="credit_maps">භූගෝලීය තොරතුරු සහ සිතියම් සේවා</string>
-    <string name="credit_details">සියලු දායකත්වයන්</string>
     <string name="credit_message">සංවර්ධනය, පරිවර්තනය, පරීක්ෂා කිරීම සහ උපකරණ ගැළපීම සඳහා සැමට ස්තුතියි. ඔබේ අත්දැකීම් අපට මඟ පෙන්වයි.\n\nඊළඟ චන්ද්‍රිකා ගමනේදී හමුවෙමු!</string>
     <string name="credit_license">බලපත්‍රය සහ වගකීම් ප්‍රකාශය</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit යනු Arty Bishop ගේ Look4Sat සහ BA7OPF සංස්කරණය මත පදනම් වූ ස්වාධීන නිල නොවන ව්‍යාපෘතියකි. කක්ෂ සහ තාරකා විද්‍යාත්මක ගණනය කිරීම් සඳහා Orekit භාවිතා කරයි.\n\nමෙයට Look4Sat, Orekit හෝ අදාළ ආයතන සමඟ නිල සම්බන්ධතාවක් හෝ ඔවුන්ගේ අනුමැතියක් නැත.\n\nGNU GPL v3.0 යටතේ කිසිදු වගකීමක් නොමැතිව ලබා දෙයි. තෙවන පාර්ශ්වීය කොටස්වල මුල් ප්‍රකාශන හිමිකම් සහ බලපත්‍ර අදාළ වේ.</string>

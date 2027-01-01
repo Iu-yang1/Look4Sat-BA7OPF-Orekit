@@ -1,6 +1,8 @@
 <resources>
+    <string name="radar_menu_cat">模式與診斷</string>
+    <string name="radar_menu_selfcheck">電臺自檢</string>
     <string name="cat_details">電臺模式與診斷</string>
-    <string name="cat_select_first">請先選取此轉發器</string>
+    <string name="cat_select_first">請先選擇轉發器</string>
     <string name="cat_auto">自動識別</string>
     <string name="cat_hold">僅控制頻率</string>
     <string name="cat_columns">基準 / 都卜勒修正 / 目標 / 讀回 (Hz)</string>

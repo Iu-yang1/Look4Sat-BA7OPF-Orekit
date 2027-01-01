@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Spacer
@@ -53,9 +52,13 @@ private const val ORIGINAL = "https://github.com/rt-bishop/Look4Sat"
 private const val UPSTREAM = "https://github.com/atsunatsu/Look4Sat"
 private const val OREKIT = "https://www.orekit.org/"
 
+private enum class CreditPage(val title: Int) {
+    PROJECTS(R.string.credit_projects), LICENSES(R.string.credit_license)
+}
+
 @Composable
 internal fun CreditsPanel() {
-    var details by rememberSaveable { mutableStateOf(0) }
+    var details by rememberSaveable { mutableStateOf<CreditPage?>(null) }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
@@ -77,52 +80,30 @@ internal fun CreditsPanel() {
             Text(stringResource(R.string.credit_message), style = type.bodyMedium)
             Text("73 de BG5JSU", Modifier.align(Alignment.End).padding(top = 8.dp),
                 style = type.titleSmall, fontFamily = FontFamily.Monospace, color = colors.primary)
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilledTonalButton(onClick = { details = 1 }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    CreditLabel(R.drawable.ic_list, R.string.credit_details)
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth >= 560.dp && LocalDensity.current.fontScale <= 1.15f) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CreditLink(Modifier.weight(1f), R.drawable.ic_github, R.string.credit_projects) { details = 2 }
-                            CreditLink(Modifier.weight(1f), R.drawable.ic_license, R.string.credit_license) { details = 3 }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CreditLink(Modifier.fillMaxWidth(), R.drawable.ic_github, R.string.credit_projects) { details = 2 }
-                            CreditLink(Modifier.fillMaxWidth(), R.drawable.ic_license, R.string.credit_license) { details = 3 }
-                        }
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                if (maxWidth >= 500.dp && LocalDensity.current.fontScale <= 1.15f) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CreditLink(Modifier.weight(1f), R.drawable.ic_github, R.string.credit_projects) { details = CreditPage.PROJECTS }
+                        CreditLink(Modifier.weight(1f), R.drawable.ic_license, R.string.credit_license) { details = CreditPage.LICENSES }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CreditLink(Modifier.fillMaxWidth(), R.drawable.ic_github, R.string.credit_projects) { details = CreditPage.PROJECTS }
+                        CreditLink(Modifier.fillMaxWidth(), R.drawable.ic_license, R.string.credit_license) { details = CreditPage.LICENSES }
                     }
                 }
             }
         }
     }
-    if (details != 0) SharedDialog(
-        title = stringResource(when (details) {
-            1 -> R.string.credit_details
-            2 -> R.string.credit_projects
-            else -> R.string.credit_license
-        }),
-        onDismissRequest = { details = 0 },
-        onCancel = { details = 0 },
+    val page = details ?: return
+    SharedDialog(
+        title = stringResource(page.title),
+        onDismissRequest = { details = null },
+        onCancel = { details = null },
         cancelText = stringResource(R.string.maintenance_back)
     ) { padding ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = padding, vertical = 12.dp)) {
-            if (details == 1) CreditSection(R.string.credit_development) {
-                Credit("BG5JSU (Iu-yang1)", R.string.credit_maintainer, "https://github.com/Iu-yang1")
-                Contributor("BA7OPF", R.string.credit_ba7opf, UPSTREAM)
-                Contributor("BH2VSQ", R.string.credit_bh2vsq, "https://github.com/BH2VSQ")
-                Contributor("BG7NTA", R.string.credit_bg7nta)
-                Contributor("BA7NDZ", R.string.credit_ba7ndz)
-                Credit("Arty Bishop (rt-bishop)", R.string.credit_original, ORIGINAL)
-                stringResource(R.string.credit_work).lines().forEach { line ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("-", color = colors.primary)
-                        Text(line.removePrefix("- "), style = type.bodyMedium)
-                    }
-                }
-            }
-            if (details == 2) CreditSection(R.string.credit_projects) {
+            if (page == CreditPage.PROJECTS) CreditSection(R.string.credit_projects) {
                 Credit(stringResource(R.string.credit_home), url = PROJECT)
                 Credit("BA7OPF (atsunatsu) / Look4Sat", url = UPSTREAM)
                 Credit("FT4 / JTTY · mfsk-core-tx5dr (GPL-3.0)", url = "https://github.com/Iu-yang1/mfsk-core-tx5dr")
@@ -136,7 +117,7 @@ internal fun CreditsPanel() {
                 Credit("Alexandru Csete (Gpredict)", url = "https://github.com/csete/gpredict")
                 Credit("xdsopl / Robot36", R.string.credit_sstv, "https://github.com/xdsopl/robot36")
             }
-            if (details == 2) CreditSection(R.string.credit_data) {
+            if (page == CreditPage.PROJECTS) CreditSection(R.string.credit_data) {
                 Credit("Dr. T. S. Kelso / CelesTrak", R.string.credit_tle, "https://celestrak.org/")
                 Credit("NASA", R.string.credit_iss, "https://www.nasa.gov/international-space-station/")
                 Credit("AMSAT", R.string.credit_amsat, "https://www.amsat.org/")
@@ -146,7 +127,7 @@ internal fun CreditsPanel() {
                 Credit("OpenStreetMap", R.string.credit_osm, "https://www.openstreetmap.org/copyright")
                 Credit(stringResource(R.string.credit_tianditu), R.string.credit_maps, "https://www.tianditu.gov.cn/")
             }
-            if (details == 3) CreditSection(R.string.credit_license) {
+            if (page == CreditPage.LICENSES) CreditSection(R.string.credit_license) {
                 Text(stringResource(R.string.credit_notice), style = MaterialTheme.typography.bodySmall)
                 Credit(stringResource(R.string.credit_home), url = PROJECT)
                 Credit("BA7OPF (atsunatsu) / Look4Sat", url = UPSTREAM)

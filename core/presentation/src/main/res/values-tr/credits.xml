@@ -2,9 +2,7 @@
     <string name="language_app">Uygulama dili</string>
     <string name="language_system">Sistem dilini kullan</string>
     <string name="prefs_outro_title">Teşekkürler ve bildirimler</string>
-    <string name="credit_development">Geliştirme ve bakım</string>
     <string name="credit_maintainer">Yörünge hesapları, sayısal modlar, telsiz ve anten kontrolü dahil bu sürümün baş geliştiricisi ve bakım sorumlusu.</string>
-    <string name="credit_work">- Orekit altyapısına geçiş ve astronomik hesaplamalar\n- ISS için hassas NASA efemerisleri\n- FT4 ve JTTY entegrasyonu ve otomatik görüşmeler\n- CAT kontrolü, Doppler düzeltmesi ve telsiz desteği\n- L4S el telsizi kontrolü ve çevrimdışı uydu takibi\n- Anten rotoru kontrolü ve otomatik takip\n- CW çözme, gönderme ve kullanıcı arayüzü\n- Uydu görüşme günlüğü, imzalı LoTW yüklemeleri ve eşitleme\n- TianDiTu haritaları ve harita iyileştirmeleri\n- Ses yönlendirme, kayıt ve canlı dinleme\n- Mimari iyileştirmeler, ana projeyle eşitleme ve bakım</string>
     <string name="credit_thanks">Özel teşekkürler</string>
     <string name="credit_ba7opf">Projeye temel olan Look4Sat sürümünü geliştirdi.</string>
     <string name="credit_bh2vsq">TianDiTu haritalarını, geçiş takvimini, günlük eşitlemeyi ve arayüzü geliştirdi. JTTY projesine katkı sağladı.</string>
@@ -27,7 +25,6 @@
     <string name="credit_osm">OpenStreetMap katılımcılarından açık harita verileri</string>
     <string name="credit_tianditu">TianDiTu</string>
     <string name="credit_maps">Coğrafi bilgi ve harita hizmetleri</string>
-    <string name="credit_details">Tüm katkılar</string>
     <string name="credit_message">Kod yazan, çeviri yapan, test eden ve cihazları uyarlayan herkese teşekkürler. Sahadan gelen geri bildirimlerle gelişiyoruz.\n\nBir sonraki geçişte görüşmek üzere!</string>
     <string name="credit_license">Lisans ve sorumluluk reddi</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit, Arty Bishop tarafından geliştirilen Look4Sat ve BA7OPF sürümüne dayanan bağımsız, resmi olmayan bir projedir. Yörünge ve astronomi hesaplamaları için Orekit kullanır.\n\nLook4Sat, Orekit veya ilgili kuruluşlarla resmi bir bağı veya onların onayı yoktur.\n\nYazılım GNU GPL v3.0 ile lisanslanmıştır ve garanti verilmez. Üçüncü taraf bileşenlerinin telif hakları ve lisansları saklıdır.</string>

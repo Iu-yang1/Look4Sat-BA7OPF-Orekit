@@ -1,6 +1,8 @@
 <resources>
+    <string name="radar_menu_cat">CAT modları</string>
+    <string name="radar_menu_selfcheck">Telsiz testi</string>
     <string name="cat_details">CAT modları ve tanılama</string>
-    <string name="cat_select_first">Önce bu aktarıcıyı seçin</string>
+    <string name="cat_select_first">Bir aktarıcı seçin</string>
     <string name="cat_auto">Otomatik</string>
     <string name="cat_hold">Yalnızca frekans</string>
     <string name="cat_columns">Referans / Doppler / hedef / okuma (Hz)</string>

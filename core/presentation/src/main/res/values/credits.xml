@@ -2,9 +2,7 @@
     <string name="language_app">App language</string>
     <string name="language_system">Follow system</string>
     <string name="prefs_outro_title">Credits and notices</string>
-    <string name="credit_development">Development and maintenance</string>
     <string name="credit_maintainer">Lead developer and maintainer of this fork, from orbit prediction and digital modes to radio and antenna control.</string>
-    <string name="credit_work">- Migration to Orekit and astronomical calculations\n- High-precision NASA ephemerides for the ISS\n- FT4 and JTTY integration and automated contacts\n- CAT control, Doppler correction and radio support\n- L4S handheld control and offline satellite tracking\n- Antenna rotator control and automatic tracking\n- CW decoding, transmission and user interface\n- Satellite logbook, signed LoTW uploads and sync\n- TianDiTu rendering and map improvements\n- Audio routing, recording and live monitoring\n- Architecture improvements, upstream integration and maintenance</string>
     <string name="credit_thanks">Special thanks</string>
     <string name="credit_ba7opf">Built the Look4Sat edition this project grew from.</string>
     <string name="credit_bh2vsq">Improved TianDiTu maps, pass scheduling, log sync and the interface. Contributed to JTTY.</string>
@@ -27,7 +25,6 @@
     <string name="credit_osm">Open map data from OpenStreetMap contributors</string>
     <string name="credit_tianditu">TianDiTu</string>
     <string name="credit_maps">Geographic information and map services</string>
-    <string name="credit_details">Full credits</string>
     <string name="credit_message">Thank you to everyone who writes code, translates, tests and adapts equipment. Your reports from the field guide each release.\n\nSee you on the next pass!</string>
     <string name="credit_license">License and disclaimer</string>
     <string name="credit_notice">Look4Sat-BA7OPF-Orekit is an independently maintained, unofficial fork of the original Look4Sat by Arty Bishop and the BA7OPF edition. It uses Orekit for orbital and astronomical calculations.\n\nIt is not affiliated with or endorsed by upstream Look4Sat, Orekit or related organizations.\n\nThis software is licensed under GNU GPL v3.0 and comes without warranty. Third-party components retain their own copyrights and licenses.</string>
