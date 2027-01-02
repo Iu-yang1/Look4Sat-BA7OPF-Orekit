@@ -1369,13 +1369,14 @@ class SettingsRepo(
             defaultUrls = Sources.satelliteDataUrls.values.filter { it.isNotBlank() },
             legacyEnabledKey = keyUseCustomTle,
             legacyUrlKey = keyTleUrl
-        ).migrateAmsatSource().migrateSatnogsOrbitalSource().migrateSatnogsTleSource().migrateAutoTleSources().migrateIssOemSource(),
+        ).migrateServiceUrls(keySatelliteUrls, keySatelliteEnabled)
+            .migrateSatnogsOrbitalSource().migrateSatnogsTleSource().migrateAutoTleSources().migrateIssOemSource(),
         transceiversUrls = getDataSourceUrls(
             key = keyTransceiversUrls,
             defaultUrls = Sources.transceiversDataUrls.values.filter { it.isNotBlank() },
             legacyEnabledKey = keyUseCustomTransceivers,
             legacyUrlKey = keyTransceiversUrl
-        ),
+        ).migrateServiceUrls(keyTransceiversUrls, keyTransceiversEnabled),
         satelliteEnabled = readEnabledFlags(keySatelliteEnabled),
         transceiversEnabled = readEnabledFlags(keyTransceiversEnabled),
         satelliteBackupEnabled = preferences.getBoolean(keySatelliteBackupEnabled, true),
@@ -1417,13 +1418,26 @@ class SettingsRepo(
         }
     }
 
-    private fun List<String>.migrateAmsatSource(): List<String> {
-        val retired = listOf("amsat.org", "www.amsat.org").flatMap { host ->
-            listOf("https", "http").map { scheme -> "$scheme://$host/tle/current/nasabare.txt" }
+    private fun List<String>.migrateServiceUrls(urlKey: String, flagKey: String): List<String> {
+        val replacements = map(Sources::currentServiceUrl)
+        if (this == replacements) return this
+        val flags = alignFlags(this, readEnabledFlags(flagKey))
+        val existing = indices.filter { this[it] == replacements[it] }
+            .map { normalizeSourceUrl(this[it]) }.toSet()
+        val migrated = mutableSetOf<String>()
+        val keep = indices.filter { index ->
+            val newUrl = replacements[index]
+            this[index] == newUrl || (newUrl !in existing && migrated.add(newUrl))
         }
-        return replaceSource(retired, Sources.satelliteDataUrls.getValue("Amsat"))
+        val urls = keep.map(replacements::get)
+        preferences.edit {
+            putString(urlKey, urls.joinToString(separatorUrl))
+            putString(flagKey, keep.map(flags::get).joinToString(separatorComma))
+        }
+        return urls
     }
 
+    /** Replace the retired built-in in place, without enabling disabled sources. */
     private fun List<String>.migrateSatnogsOrbitalSource(): List<String> {
         if (preferences.getBoolean(keySatnogsOrbitalSourceMigration, false)) return this
         val migrated = replaceSource(listOf(Sources.SATNOGS_LEGACY_TLE_URL), Sources.SATNOGS_ORBITAL_URL)

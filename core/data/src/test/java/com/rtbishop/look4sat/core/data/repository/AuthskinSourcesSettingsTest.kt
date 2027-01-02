@@ -102,6 +102,32 @@ class AuthskinSourcesSettingsTest {
     }
 
     @Test
+    fun `retired origins migrate without resetting source selection or custom nodes`() {
+        val old = "https://satellite.authskin.xyz"
+        val cdn = "https://satellite.cdn.authskin.xyz/v1/esoi/csv"
+        val oldRadio = "$old/v1/transmitters?raw=true"
+        val newRadio = "https://sat.hamservice.net/v1/transmitters?raw=true"
+        val lookalike = "https://satellite.authskin.xyz.example.com/v1/esoi/csv"
+        prefs.edit()
+            .putString("satelliteUrls", listOf(cdn, "amsat.org/tle/current/nasabare.txt",
+                "$old/v1/esoi/csv", lookalike).joinToString("\n"))
+            .putString("satelliteEnabled", "true,false,false,true")
+            .putString("transceiversUrls", "$oldRadio\n$newRadio")
+            .putString("transceiversEnabled", "true,false")
+            .putBoolean("autoTleSourceMigration", true)
+            .putBoolean("issOemSourceMigration", true)
+            .putBoolean("satelliteBackupEnabled", false)
+            .commit()
+        val settings = repo().dataSourcesSettings.value
+        assertEquals(listOf(cdn, Sources.AMSAT_GP_URL, satelliteUrls.first(), lookalike), settings.satelliteUrls)
+        assertEquals(listOf(true, false, false, true), settings.satelliteEnabled)
+        assertEquals(listOf(newRadio), settings.transceiversUrls)
+        assertEquals(listOf(false), settings.transceiversEnabled)
+        assertEquals(false, settings.satelliteBackupEnabled)
+        assertEquals(settings, repo().dataSourcesSettings.value)
+    }
+
+    @Test
     fun `backup switches stay disabled after restart`() {
         val repository = repo()
         val settings = repository.dataSourcesSettings.value
