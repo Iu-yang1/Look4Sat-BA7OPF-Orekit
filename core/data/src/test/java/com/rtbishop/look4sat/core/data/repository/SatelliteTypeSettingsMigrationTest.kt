@@ -29,9 +29,10 @@ class SatelliteTypeSettingsMigrationTest {
     @Test
     fun retiredAmsatUrlKeepsItsFlagAndDoesNotDuplicateTheNewFeed() {
         val old = "https://amsat.org/tle/current/nasabare.txt"
-        val current = "https://orbdata.amsat.org/gpdata/AMSAT-GeneralPerturbations.tle"
+        val previous = "https://orbdata.amsat.org/gpdata/AMSAT-GeneralPerturbations.tle"
+        val current = previous.removeSuffix(".tle") + ".json"
         val custom = "https://example.org/my.tle"
-        prefs.edit().putString("satelliteUrls", "$custom\n$old")
+        prefs.edit().putString("satelliteUrls", "$custom\n$previous")
             .putString("satelliteEnabled", "true,false").commit()
         val migrated = repo().dataSourcesSettings.value
         assertEquals(listOf(custom, current), migrated.satelliteUrls.take(2))

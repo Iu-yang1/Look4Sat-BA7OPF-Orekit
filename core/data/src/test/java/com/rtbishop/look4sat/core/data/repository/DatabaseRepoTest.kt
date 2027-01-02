@@ -309,7 +309,11 @@ class DatabaseRepoTest {
         assertEquals(listOf(25544, 40931), settingsRepo.satelliteTypeIdsByType["Amsat"])
 
         // A valid refresh replaces the old cache.
-        remoteSource.networkStreams[amsatUrl] = { validTleStream() }
+        remoteSource.networkStreams[amsatUrl] = {
+            """[{"OBJECT_NAME":"ISS (ZARYA)","NORAD_CAT_ID":25544,"EPOCH":"2026-12-31T12:00:00.000000",
+                "MEAN_MOTION":15.49,"ECCENTRICITY":0.001,"INCLINATION":51.64,"RA_OF_ASC_NODE":42,
+                "ARG_OF_PERICENTER":12,"MEAN_ANOMALY":3,"BSTAR":0.0001,"MEAN_MOTION_DOT":0.0001}]""".byteInputStream()
+        }
         repository.updateFromRemote()
         assertEquals(listOf(25544), settingsRepo.satelliteTypeIdsByType["Amsat"])
     }
